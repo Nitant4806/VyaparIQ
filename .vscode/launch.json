@@ -1,0 +1,26 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "VyaparIQ (Debug)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "args": [
+        "--dart-define=SUPABASE_URL=https://vthsreyxteqmkzdnfbnj.supabase.co",
+        "--dart-define=SUPABASE_ANON_KEY=sb_publishable_yGyAh5GnIaAaK08wU7rz5w_DswjCmWc"
+      ]
+    },
+    {
+      "name": "VyaparIQ (Profile)",
+      "request": "launch",
+      "type": "dart",
+      "flutterMode": "profile",
+      "program": "lib/main.dart",
+      "args": [
+        "--dart-define=SUPABASE_URL=https://vthsreyxteqmkzdnfbnj.supabase.co",
+        "--dart-define=SUPABASE_ANON_KEY=sb_publishable_yGyAh5GnIaAaK08wU7rz5w_DswjCmWc"
+      ]
+    }
+  ]
+}

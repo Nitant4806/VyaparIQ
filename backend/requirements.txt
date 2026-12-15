@@ -1,0 +1,10 @@
+# VyaparIQ Zero-Cost Backend Dependencies (All Open-Source, No Credit Card / Paid APIs)
+pandas>=2.2.0
+numpy>=1.26.0
+openpyxl>=3.1.0
+pydantic>=2.6.0
+pytest>=8.0.0
+python-dateutil>=2.9.0
+# Optional when deploying to hosted Supabase Python service:
+# supabase>=2.5.0
+# fpdf2>=2.7.0

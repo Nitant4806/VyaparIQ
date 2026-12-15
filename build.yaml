@@ -1,0 +1,16 @@
+targets:
+  $default:
+    sources:
+      - "lib/data/models/**"
+      - "$package$"
+    builders:
+      freezed:
+        enabled: true
+      json_serializable:
+        enabled: true
+        options:
+          field_rename: snake
+      riverpod_generator:
+        enabled: false
+      injectable_generator:injectable_builder:
+        enabled: false

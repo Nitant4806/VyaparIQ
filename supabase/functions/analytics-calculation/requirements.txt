@@ -1,0 +1,5 @@
+supabase-py==2.3.4
+pandas==2.2.0
+numpy==1.26.4
+pydantic==2.6.0
+python-dotenv==1.0.0
