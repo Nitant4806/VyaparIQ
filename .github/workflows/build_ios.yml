@@ -22,6 +22,24 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Allow non-modular includes in iOS Podfile for Firebase
+        run: |
+          flutter build ios --config-only --release --no-codesign
+          python3 - << 'EOF'
+          p = 'ios/Podfile'
+          with open(p, 'r') as f:
+              text = f.read()
+          snippet = "    target.build_configurations.each do |config|\n      config.build_settings['CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES'] = 'YES'\n    end\n"
+          if 'CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES' not in text:
+              target_line = '    flutter_additional_ios_build_settings(target)\n'
+              if target_line in text:
+                  text = text.replace(target_line, target_line + snippet)
+              else:
+                  text += "\npost_install do |installer|\n  installer.pods_project.targets.each do |target|\n" + snippet + "  end\nend\n"
+              with open(p, 'w') as f:
+                  f.write(text)
+          EOF
+
       - name: Verify Supabase secrets are set
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
