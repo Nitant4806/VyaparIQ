@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/errors/app_exceptions.dart';
 import '../../core/errors/failure.dart';
+import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/extensions.dart';
 import '../models/analytics_model.dart';
 import '../models/insight_model.dart';
@@ -459,11 +460,13 @@ class AnalyticsRepositoryImpl implements AnalyticsRepository {
       
       final topDayRevenuePaise = topDay['net_sales_paise'] as int;
       final bottomDayRevenuePaise = bottomDay['net_sales_paise'] as int;
-      final topDayRevenue = (topDayRevenuePaise / 100).toStringAsFixed(0);
-      final bottomDayRevenue = (bottomDayRevenuePaise / 100).toStringAsFixed(0);
+      final topDateStr =
+          '${topDayDate.day.toString().padLeft(2, '0')}/${topDayDate.month.toString().padLeft(2, '0')}';
+      final bottomDateStr =
+          '${bottomDayDate.day.toString().padLeft(2, '0')}/${bottomDayDate.month.toString().padLeft(2, '0')}';
       final highlights = <String>[
-        'Top performing day: ${topDayDate.weekdayName} (₹$topDayRevenue)',
-        'Lowest performing day: ${bottomDayDate.weekdayName} (₹$bottomDayRevenue)',
+        'Top performing day: ${topDayDate.weekdayName}, $topDateStr (${CurrencyFormatter.formatPaise(topDayRevenuePaise, showDecimals: false)})',
+        'Lowest performing day: ${bottomDayDate.weekdayName}, $bottomDateStr (${CurrencyFormatter.formatPaise(bottomDayRevenuePaise, showDecimals: false)})',
       ];
       
       // Add growth highlight
@@ -712,7 +715,18 @@ class AnalyticsRepositoryImpl implements AnalyticsRepository {
           .gte('summary_date', startStr)
           .lte('summary_date', endStr);
       
-      final result = <String, int>{};
+      const weekdayOrder = [
+        'Monday',
+        'Tuesday',
+        'Wednesday',
+        'Thursday',
+        'Friday',
+        'Saturday',
+        'Sunday',
+      ];
+      final result = <String, int>{
+        for (final day in weekdayOrder) day: 0,
+      };
       for (final s in summaries) {
         final date = DateTime.parse(s['summary_date'] as String);
         final weekday = date.weekdayName;

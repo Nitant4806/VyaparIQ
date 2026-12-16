@@ -698,6 +698,23 @@ class BusinessJourneyStateNotifier extends StateNotifier<AsyncValue<BusinessJour
         endDate: endDate,
         period: 'month',
       );
+      final dailyRevenueResult = await _analyticsRepository.getRevenueByPeriod(
+        businessId: businessId,
+        startDate: startDate,
+        endDate: endDate,
+        period: 'day',
+      );
+      final dailyOrdersResult = await _analyticsRepository.getOrdersByPeriod(
+        businessId: businessId,
+        startDate: startDate,
+        endDate: endDate,
+        period: 'day',
+      );
+      final salesAnalyticsResult = await _analyticsRepository.getSalesAnalytics(
+        businessId: businessId,
+        startDate: startDate,
+        endDate: endDate,
+      );
       final reportsResult = await _reportRepository.getReports(
         businessId: businessId,
         status: 'published',
@@ -705,11 +722,20 @@ class BusinessJourneyStateNotifier extends StateNotifier<AsyncValue<BusinessJour
       
       final monthlyRevenue = monthlyResult.fold((final failure) => <String, int>{}, (final data) => data);
       final monthlyOrders = ordersResult.fold((final failure) => <String, int>{}, (final data) => data);
+      final dailyRevenue = dailyRevenueResult.fold((final failure) => <String, int>{}, (final data) => data);
+      final dailyOrders = dailyOrdersResult.fold((final failure) => <String, int>{}, (final data) => data);
+      final weekdayRevenue = salesAnalyticsResult.fold(
+        (final failure) => <String, int>{},
+        (final data) => data.weekdayComparison,
+      );
       final reports = reportsResult.fold((final failure) => <ReportModel>[], (final data) => data);
       
       state = AsyncValue.data(BusinessJourneyState(
         monthlyRevenue: monthlyRevenue,
         monthlyOrders: monthlyOrders,
+        dailyRevenue: dailyRevenue,
+        dailyOrders: dailyOrders,
+        weekdayRevenue: weekdayRevenue,
         reports: reports,
       ));
     } catch (e, stack) {
@@ -721,12 +747,18 @@ class BusinessJourneyStateNotifier extends StateNotifier<AsyncValue<BusinessJour
 class BusinessJourneyState {
   final Map<String, int> monthlyRevenue;
   final Map<String, int> monthlyOrders;
+  final Map<String, int> dailyRevenue;
+  final Map<String, int> dailyOrders;
+  final Map<String, int> weekdayRevenue;
   final List<ReportModel> reports;
   final bool isLoading;
   
   BusinessJourneyState({
     this.monthlyRevenue = const {},
     this.monthlyOrders = const {},
+    this.dailyRevenue = const {},
+    this.dailyOrders = const {},
+    this.weekdayRevenue = const {},
     this.reports = const [],
     this.isLoading = false,
   });
@@ -734,12 +766,18 @@ class BusinessJourneyState {
   BusinessJourneyState copyWith({
     final Map<String, int>? monthlyRevenue,
     final Map<String, int>? monthlyOrders,
+    final Map<String, int>? dailyRevenue,
+    final Map<String, int>? dailyOrders,
+    final Map<String, int>? weekdayRevenue,
     final List<ReportModel>? reports,
     final bool? isLoading,
   }) {
     return BusinessJourneyState(
       monthlyRevenue: monthlyRevenue ?? this.monthlyRevenue,
       monthlyOrders: monthlyOrders ?? this.monthlyOrders,
+      dailyRevenue: dailyRevenue ?? this.dailyRevenue,
+      dailyOrders: dailyOrders ?? this.dailyOrders,
+      weekdayRevenue: weekdayRevenue ?? this.weekdayRevenue,
       reports: reports ?? this.reports,
       isLoading: isLoading ?? this.isLoading,
     );

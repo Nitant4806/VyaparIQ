@@ -26,7 +26,7 @@ class AnalyticsScreen extends ConsumerStatefulWidget {
 class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
   late DateTime _startDate;
   late DateTime _endDate;
-  PeriodType _selectedPeriod = PeriodType.month;
+  PeriodType _selectedPeriod = PeriodType.day;
 
   @override
   void initState() {
@@ -116,7 +116,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
           crossAxisCount: 2,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          childAspectRatio: 1.6,
+          childAspectRatio: MediaQuery.sizeOf(context).width < 450 ? 1.25 : 1.6,
           crossAxisSpacing: AppDimensions.spacingMd,
           mainAxisSpacing: AppDimensions.spacingMd,
           children: List.generate(6, (final _) => const SkeletonLoader(width: double.infinity, height: 120)),
@@ -137,7 +137,6 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
     final sales = state.salesAnalytics;
     final product = state.productAnalytics;
     final profitability = state.profitabilityAnalytics;
-    final highlights = state.highlights;
     final comparisons = state.timeComparisons;
 
     return RefreshIndicator(
@@ -204,35 +203,29 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                 if (sales != null) ...[
                   _buildSalesKPIs(context, sales),
                   const SizedBox(height: AppDimensions.spacingMd),
+                  _buildRevenueTrendChart(context, sales),
+                  const SizedBox(height: AppDimensions.spacingMd),
                 ],
 
-                // Revenue Trend Chart
-                if (sales != null) _buildRevenueTrendChart(context, sales),
-
-                const SizedBox(height: AppDimensions.spacingMd),
-
-                // Weekday Comparison
-                if (sales != null) _buildWeekdayComparison(context, sales),
-
-                const SizedBox(height: AppDimensions.spacingMd),
-
-                // Time Comparisons
-                if (comparisons.isNotEmpty) _buildTimeComparisons(context, comparisons),
-
-                const SizedBox(height: AppDimensions.spacingMd),
+                // Period-over-Period Comparison (Current vs Previous)
+                if (comparisons.isNotEmpty) ...[
+                  _buildTimeComparisons(context, comparisons),
+                  const SizedBox(height: AppDimensions.spacingMd),
+                ],
 
                 // Product Analytics
-                if (product != null) _buildProductAnalytics(context, product),
+                if (product != null) ...[
+                  _buildProductAnalytics(context, product),
+                  const SizedBox(height: AppDimensions.spacingMd),
+                ],
 
-                const SizedBox(height: AppDimensions.spacingMd),
-
-                // Profitability
-                if (profitability != null) _buildProfitability(context, profitability),
-
-                const SizedBox(height: AppDimensions.spacingMd),
-
-                // Highlights
-                if (highlights != null) _buildHighlights(context, highlights),
+                // Profitability (only when cost/expense data is available)
+                if (profitability != null &&
+                    (profitability.hasSufficientCostData ||
+                        profitability.operatingExpenses.isNotEmpty)) ...[
+                  _buildProfitability(context, profitability),
+                  const SizedBox(height: AppDimensions.spacingMd),
+                ],
               ],
             ),
           ),
@@ -295,8 +288,9 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
   }
 
   Map<String, int> _aggregateTrend(final Map<String, int> dailyTrend) {
-    if (_selectedPeriod == PeriodType.day || dailyTrend.isEmpty) return dailyTrend;
+    if (dailyTrend.isEmpty) return dailyTrend;
 
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     final grouped = <String, int>{};
     final sortedKeys = dailyTrend.keys.toList()..sort();
     for (final key in sortedKeys) {
@@ -306,16 +300,18 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
         continue;
       }
       final String bucket;
-      if (_selectedPeriod == PeriodType.week) {
+      if (_selectedPeriod == PeriodType.day) {
+        bucket = '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}';
+      } else if (_selectedPeriod == PeriodType.week) {
         final weekStart = dt.subtract(Duration(days: dt.weekday - 1));
-        bucket = '${weekStart.month.toString().padLeft(2, '0')}/${weekStart.day.toString().padLeft(2, '0')}';
+        bucket = '${weekStart.day.toString().padLeft(2, '0')}/${weekStart.month.toString().padLeft(2, '0')}';
       } else if (_selectedPeriod == PeriodType.quarter) {
         final q = ((dt.month - 1) ~/ 3) + 1;
-        bucket = '${dt.year}-Q$q';
+        bucket = 'Q$q ${dt.year}';
       } else if (_selectedPeriod == PeriodType.year) {
         bucket = '${dt.year}';
       } else {
-        bucket = '${dt.year}-${dt.month.toString().padLeft(2, '0')}';
+        bucket = '${months[dt.month - 1]} ${dt.year}';
       }
       grouped[bucket] = (grouped[bucket] ?? 0) + (dailyTrend[key] ?? 0);
     }
@@ -326,47 +322,49 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
     final theme = Theme.of(context);
     final trendData = _aggregateTrend(sales.dailyTrend);
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppDimensions.spacingMd),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Revenue Trend', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
-            const SizedBox(height: AppDimensions.spacingMd),
+    return VyaparSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Revenue Trend (${_selectedPeriod.label})',
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              VyaparStatusBadge(
+                label: CurrencyFormatter.formatPaiseCompact(sales.netSalesPaise),
+                color: AppColors.primaryTeal,
+              ),
+            ],
+          ),
+          const SizedBox(height: AppDimensions.spacingMd),
+          if (trendData.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppDimensions.spacingMd),
+              child: Text(
+                'No sales data in the selected date range.',
+                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            )
+          else if (_selectedPeriod == PeriodType.day && trendData.length >= 2)
             LineChartWidget(
               data: trendData,
               title: '',
-              height: 250,
+              height: 230,
               gradientStartColor: AppColors.primaryTeal,
-              gradientEndColor: AppColors.primaryTeal.withValues( alpha: 0.0),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildWeekdayComparison(final BuildContext context, final SalesAnalyticsModel sales) {
-    final theme = Theme.of(context);
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppDimensions.spacingMd),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Revenue by Weekday', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
-            const SizedBox(height: AppDimensions.spacingMd),
+              gradientEndColor: AppColors.primaryTeal.withValues(alpha: 0.0),
+            )
+          else
             BarChartWidget(
-              data: sales.weekdayComparison,
+              data: trendData,
               title: '',
-              height: 200,
-              horizontal: true,
+              height: 220,
               barColor: AppColors.primaryTeal,
             ),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -374,28 +372,64 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
   Widget _buildTimeComparisons(final BuildContext context, final List<TimeComparisonModel> comparisons) {
     final theme = Theme.of(context);
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppDimensions.spacingMd),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Period Comparison', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
-            const SizedBox(height: AppDimensions.spacingMd),
-            ComparisonBarChart(
-              currentData: {
-                for (final c in comparisons)
-                  c.period: c.currentValue,
-              },
-              previousData: {
-                for (final c in comparisons)
-                  c.period: c.previousValue,
-              },
-              title: '',
-              height: 200,
+    String formatMetric(final String period, final int value) {
+      if (period.toLowerCase().contains('order') && !period.toLowerCase().contains('value')) {
+        return value.toString();
+      }
+      return CurrencyFormatter.formatPaise(value, showDecimals: false);
+    }
+
+    return VyaparSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Period-over-Period Comparison',
+            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Selected range vs preceding equal period',
+            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: AppDimensions.spacingMd),
+          for (int i = 0; i < comparisons.length; i++) ...[
+            if (i > 0) const Divider(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        comparisons[i].period,
+                        style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Prev: ${formatMetric(comparisons[i].period, comparisons[i].previousValue)}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      formatMetric(comparisons[i].period, comparisons[i].currentValue),
+                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 3),
+                    VyaparDeltaChip(percent: comparisons[i].changePercent),
+                  ],
+                ),
+              ],
             ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -412,12 +446,23 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(industry.topItemsTitle, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
-                Text(
-                  'Total: ${product.totalProductsSold} ${industry.unitLabel} • ${CurrencyFormatter.formatPaise(product.totalRevenuePaise)}',
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                Expanded(
+                  child: Text(
+                    industry.topItemsTitle,
+                    style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'Total: ${product.totalProductsSold} ${industry.unitLabel} • ${CurrencyFormatter.formatPaise(product.totalRevenuePaise, showDecimals: false)}',
+                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ],
             ),
@@ -537,47 +582,6 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                 ),
               )),
             ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHighlights(final BuildContext context, final BusinessHighlightsModel highlights) {
-    final theme = Theme.of(context);
-
-    if (highlights.highlights.isEmpty) return const SizedBox.shrink();
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppDimensions.spacingMd),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.lightbulb, color: AppColors.warning),
-                const SizedBox(width: 8),
-                Text('Highlights', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
-              ],
-            ),
-            const SizedBox(height: AppDimensions.spacingMd),
-            ...highlights.highlights.map((final h) => Padding(
-              padding: const EdgeInsets.only(bottom: AppDimensions.spacingSm),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    margin: const EdgeInsets.only(top: 6),
-                    width: 8,
-                    height: 8,
-                    decoration: const BoxDecoration(color: AppColors.primaryTeal, shape: BoxShape.circle),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(h, style: theme.textTheme.bodyMedium)),
-                ],
-              ),
-            )),
           ],
         ),
       ),

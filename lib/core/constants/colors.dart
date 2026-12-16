@@ -21,36 +21,36 @@ class AppColors {
   static const Color info = Color(0xFF0284C7);
   static const Color infoLight = Color(0xFF38BDF8);
 
-  // Neutral Colors — Crisp Layered Light Surfaces
+  // Neutral Colors — Smooth Layered Light Surfaces
   static const Color transparent = Colors.transparent;
   static const Color white = Color(0xFFFFFFFF);
-  static const Color backgroundLight = Color(0xFFF7F9FC);
+  static const Color backgroundLight = Color(0xFFF6F7F9);
   static const Color surfaceLight = Color(0xFFFFFFFF);
-  static const Color surfaceWellLight = Color(0xFFEFF3F8);
-  static const Color borderLight = Color(0xFFE2E8F0);
-  static const Color dividerLight = Color(0xFFEDF2F7);
+  static const Color surfaceWellLight = Color(0xFFECEFF4);
+  static const Color borderLight = Color(0xFFE5E8EE);
+  static const Color dividerLight = Color(0xFFEDF0F5);
 
-  // Neutral Colors — Deep Midnight Layered Dark Surfaces
-  static const Color backgroundDark = Color(0xFF070C17);
-  static const Color surfaceDark = Color(0xFF0F172A);
-  static const Color surfaceElevatedDark = Color(0xFF162033);
-  static const Color surfaceWellDark = Color(0xFF0B1221);
-  static const Color borderDark = Color(0xFF1E293B);
-  static const Color dividerDark = Color(0xFF1A2438);
+  // Neutral Colors — Smooth Charcoal-Slate Dark Surfaces (Spotify-inspired low-glare contrast)
+  static const Color backgroundDark = Color(0xFF121417);
+  static const Color surfaceDark = Color(0xFF181B20);
+  static const Color surfaceElevatedDark = Color(0xFF22262E);
+  static const Color surfaceWellDark = Color(0xFF14171C);
+  static const Color borderDark = Color(0xFF262B35);
+  static const Color dividerDark = Color(0xFF21262F);
 
   // Text Colors (Light Theme)
-  static const Color textPrimaryLight = Color(0xFF0F172A);
-  static const Color textSecondaryLight = Color(0xFF475569);
-  static const Color textTertiaryLight = Color(0xFF94A3B8);
+  static const Color textPrimaryLight = Color(0xFF181C22);
+  static const Color textSecondaryLight = Color(0xFF5B6472);
+  static const Color textTertiaryLight = Color(0xFF8C95A4);
   static const Color textOnPrimaryLight = Color(0xFFFFFFFF);
-  static const Color textOnSurfaceLight = Color(0xFF0F172A);
+  static const Color textOnSurfaceLight = Color(0xFF181C22);
 
-  // Text Colors (Dark Theme)
-  static const Color textPrimaryDark = Color(0xFFF8FAFC);
-  static const Color textSecondaryDark = Color(0xFF94A3B8);
-  static const Color textTertiaryDark = Color(0xFF64748B);
-  static const Color textOnPrimaryDark = Color(0xFF070C17);
-  static const Color textOnSurfaceDark = Color(0xFFF8FAFC);
+  // Text Colors (Dark Theme — Soft off-white & warm slate grey for comfortable reading)
+  static const Color textPrimaryDark = Color(0xFFECEFF4);
+  static const Color textSecondaryDark = Color(0xFFA7B0BE);
+  static const Color textTertiaryDark = Color(0xFF727B88);
+  static const Color textOnPrimaryDark = Color(0xFF0E1116);
+  static const Color textOnSurfaceDark = Color(0xFFECEFF4);
 
   // Chart Colors (Restrained Fintech Palette)
   static const List<Color> chartColors = [
@@ -64,9 +64,9 @@ class AppColors {
     Color(0xFF64748B), // Cool Slate
   ];
 
-  // Subtle Executive Hero Gradients (Restrained)
+  // Subtle Executive Hero Gradients (Smooth Charcoal-Teal)
   static const LinearGradient primaryGradient = LinearGradient(
-    colors: [Color(0xFF0B1324), Color(0xFF14233B), Color(0xFF113540)],
+    colors: [Color(0xFF181C22), Color(0xFF162428), Color(0xFF122C2B)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );

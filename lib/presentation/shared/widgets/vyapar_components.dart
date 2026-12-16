@@ -445,10 +445,13 @@ class VyaparHeroCard extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: AppColors.primaryGradient,
         borderRadius: BorderRadius.circular(AppDimensions.radiusLg),
-        border: Border.all(color: const Color(0xFF23344D), width: 1),
+        border: Border.all(
+          color: AppColors.primaryTealLight.withValues(alpha: 0.22),
+          width: 1,
+        ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.midnightNavy.withValues(alpha: 0.22),
+            color: Colors.black.withValues(alpha: 0.24),
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),
@@ -500,6 +503,9 @@ class VyaparHeroCard extends StatelessWidget {
                   key: ValueKey(primaryValue),
                   style: AppTextStyles.numberDisplay.copyWith(
                     color: AppColors.white,
+                    fontSize: MediaQuery.sizeOf(context).width < 400 ? 33 : 38,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.8,
                   ),
                 ),
               ),

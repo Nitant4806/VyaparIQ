@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/constants/colors.dart';
 import '../../../../core/constants/dimensions.dart';
+import '../../../../core/theme/text_styles.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../data/models/analytics_model.dart';
 import '../../../../data/models/transaction_model.dart';
@@ -13,6 +14,7 @@ import '../../../../presentation/shared/widgets/chart_widgets.dart';
 import '../../../../presentation/shared/widgets/error_states.dart';
 import '../../../../presentation/shared/widgets/kpi_card.dart';
 import '../../../../presentation/shared/widgets/loading_states.dart';
+import '../../../../presentation/shared/widgets/vyapar_components.dart';
 
 class DailyAnalyticsScreen extends ConsumerStatefulWidget {
   const DailyAnalyticsScreen({super.key});
@@ -108,7 +110,7 @@ class _DailyAnalyticsScreenState extends ConsumerState<DailyAnalyticsScreen> {
           crossAxisCount: 2,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          childAspectRatio: 1.6,
+          childAspectRatio: MediaQuery.sizeOf(context).width < 450 ? 1.25 : 1.6,
           crossAxisSpacing: AppDimensions.spacingMd,
           mainAxisSpacing: AppDimensions.spacingMd,
           children: List.generate(4, (final _) => const SkeletonLoader(width: double.infinity, height: 120)),
@@ -153,22 +155,39 @@ class _DailyAnalyticsScreenState extends ConsumerState<DailyAnalyticsScreen> {
                 const SizedBox(height: AppDimensions.spacingMd),
 
                 // Comparison Banner
-                if (_showComparison && _comparisonDate != null) _buildComparisonBanner(state),
+                if (_showComparison && _comparisonDate != null) ...[
+                  _buildComparisonBanner(state),
+                  const SizedBox(height: AppDimensions.spacingMd),
+                ],
 
-                const SizedBox(height: AppDimensions.spacingMd),
+                // Day-End Bill Reconciliation + Payment Split (unique to Daily Analysis)
+                if (summary != null &&
+                    (summary.totalSalesPaise > 0 || state.paymentMethods.isNotEmpty)) ...[
+                  _buildDayReconciliationCard(context, summary, state.paymentMethods),
+                  const SizedBox(height: AppDimensions.spacingMd),
+                ],
 
-                // Hourly Sales Chart
-                if (state.hourlySales.isNotEmpty) _buildHourlyChart(context, state.hourlySales),
+                // Top Items / Services Sold Today
+                if (state.transactions.isNotEmpty) ...[
+                  _buildTopItemsToday(context, state.transactions),
+                  const SizedBox(height: AppDimensions.spacingMd),
+                ],
 
-                const SizedBox(height: AppDimensions.spacingMd),
-
-                // Payment Methods
-                if (state.paymentMethods.isNotEmpty) _buildPaymentMethods(context, state.paymentMethods),
-
-                const SizedBox(height: AppDimensions.spacingMd),
+                // Hourly Rush Analysis (only when hourly data has non-zero activity)
+                if (state.hourlySales.values.any((final v) => v > 0)) ...[
+                  _buildHourlyChart(context, state.hourlySales),
+                  const SizedBox(height: AppDimensions.spacingMd),
+                ],
 
                 // Transactions List
-                if (state.transactions.isNotEmpty) _buildTransactionsList(context, state.transactions),
+                if (state.transactions.isNotEmpty)
+                  _buildTransactionsList(context, state.transactions)
+                else if (summary == null || summary.totalOrders == 0)
+                  const EmptyState(
+                    icon: Icons.event_busy_rounded,
+                    title: 'No Sales Recorded for This Day',
+                    message: 'Try picking another date or Yesterday above to inspect that day’s bills, peak hours, and top items.',
+                  ),
               ],
             ),
           ),
@@ -179,33 +198,70 @@ class _DailyAnalyticsScreenState extends ConsumerState<DailyAnalyticsScreen> {
 
   Widget _buildDateSelector(final BuildContext context) {
     final theme = Theme.of(context);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final yesterday = today.subtract(const Duration(days: 1));
+    final selectedDay = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppDimensions.spacingMd),
-        child: Row(
-          children: [
-            Icon(Icons.calendar_today, color: theme.colorScheme.primary),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Selected Date', style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-                  Text(
-                    '${_selectedDate.day} ${_monthName(_selectedDate.month)} ${_selectedDate.year}',
-                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                ],
+    void selectDay(final DateTime day) {
+      setState(() => _selectedDate = day);
+      final business = ref.read(selectedBusinessProvider);
+      if (business != null) {
+        ref.read(dailyAnalyticsProvider.notifier).loadDailyAnalytics(
+              businessId: business.id,
+              date: day,
+            );
+      }
+    }
+
+    return VyaparSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.calendar_today_rounded, size: 18, color: theme.colorScheme.primary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Selected Date',
+                      style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                    ),
+                    Text(
+                      '${_selectedDate.day} ${_monthName(_selectedDate.month)} ${_selectedDate.year}',
+                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            TextButton.icon(
-              onPressed: _pickDate,
-              icon: const Icon(Icons.edit, size: 18),
-              label: const Text('Change'),
-            ),
-          ],
-        ),
+              TextButton.icon(
+                onPressed: _pickDate,
+                icon: const Icon(Icons.edit_calendar_rounded, size: 16),
+                label: const Text('Pick Date'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                label: const Text('Today'),
+                selected: selectedDay == today,
+                onSelected: (_) => selectDay(today),
+              ),
+              ChoiceChip(
+                label: const Text('Yesterday'),
+                selected: selectedDay == yesterday,
+                onSelected: (_) => selectDay(yesterday),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -352,48 +408,201 @@ class _DailyAnalyticsScreenState extends ConsumerState<DailyAnalyticsScreen> {
     );
   }
 
-  Widget _buildHourlyChart(final BuildContext context, final Map<String, int> hourlySales) {
+  Widget _buildDayReconciliationCard(
+    final BuildContext context,
+    final DailySummaryModel summary,
+    final Map<String, int> paymentMethods,
+  ) {
     final theme = Theme.of(context);
+    final paymentEntries = paymentMethods.entries.where((final e) => e.value > 0).toList()
+      ..sort((final a, final b) => b.value.compareTo(a.value));
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppDimensions.spacingMd),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Hourly Sales', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
-            const SizedBox(height: AppDimensions.spacingMd),
-            BarChartWidget(
-              data: hourlySales,
-              title: '',
-              height: 200,
-              horizontal: true,
-              barColor: AppColors.primaryTeal,
+    return VyaparSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Day-End Bill Reconciliation',
+            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              _reconcileTile(context, 'Gross Sales', CurrencyFormatter.formatPaise(summary.totalSalesPaise, showDecimals: false)),
+              _reconcileTile(context, 'Discounts', '-${CurrencyFormatter.formatPaise(summary.totalDiscountsPaise, showDecimals: false)}', color: AppColors.warning),
+              _reconcileTile(context, 'Refunds', '-${CurrencyFormatter.formatPaise(summary.totalRefundsPaise, showDecimals: false)}', color: AppColors.danger),
+              _reconcileTile(context, 'Net Sales', CurrencyFormatter.formatPaise(summary.netSalesPaise, showDecimals: false), color: AppColors.success),
+            ],
+          ),
+          if (paymentEntries.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: paymentEntries
+                  .map(
+                    (final e) => VyaparStatusBadge(
+                      label: '${e.key.toUpperCase()}: ${CurrencyFormatter.formatPaise(e.value, showDecimals: false)}',
+                      color: AppColors.primaryTeal,
+                    ),
+                  )
+                  .toList(),
             ),
           ],
-        ),
+        ],
       ),
     );
   }
 
-  Widget _buildPaymentMethods(final BuildContext context, final Map<String, int> paymentMethods) {
+  Widget _reconcileTile(
+    final BuildContext context,
+    final String label,
+    final String value, {
+    final Color? color,
+  }) {
     final theme = Theme.of(context);
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: AppTextStyles.labelSmall.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontSize: 10.5,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 3),
+          Text(
+            value,
+            style: AppTextStyles.labelLarge.copyWith(
+              color: color ?? theme.colorScheme.onSurface,
+              fontWeight: FontWeight.w700,
+              fontFeatures: AppTextStyles.tabularFeatures,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppDimensions.spacingMd),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Payment Methods', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
-            const SizedBox(height: AppDimensions.spacingMd),
-            PieChartWidget(
-              data: paymentMethods,
-              title: '',
-              height: 200,
+  Widget _buildTopItemsToday(final BuildContext context, final List<TransactionModel> transactions) {
+    final theme = Theme.of(context);
+    final qtyMap = <String, int>{};
+    final revMap = <String, int>{};
+
+    for (final txn in transactions) {
+      for (final item in txn.items ?? const <TransactionItemModel>[]) {
+        final name = item.productName.trim().isEmpty ? 'Item' : item.productName.trim();
+        qtyMap[name] = (qtyMap[name] ?? 0) + item.quantity;
+        revMap[name] = (revMap[name] ?? 0) + item.computedLineTotalPaise;
+      }
+    }
+
+    if (revMap.isEmpty) return const SizedBox.shrink();
+
+    final ranked = revMap.entries.toList()..sort((final a, final b) => b.value.compareTo(a.value));
+    final top = ranked.take(5).toList();
+    final maxRev = top.first.value > 0 ? top.first.value : 1;
+
+    return VyaparSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Top Items Sold Today',
+            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Best-selling items & services on ${_formatDate(_selectedDate)}',
+            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 12),
+          for (int i = 0; i < top.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${i + 1}. ${top[i].key}',
+                    style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Text(
+                  '${qtyMap[top[i].key] ?? 0} sold • ${CurrencyFormatter.formatPaise(top[i].value, showDecimals: false)}',
+                  style: AppTextStyles.labelMedium.copyWith(
+                    color: AppColors.primaryTealLight,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: AppTextStyles.tabularFeatures,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 5),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppDimensions.radiusFull),
+              child: LinearProgressIndicator(
+                value: (top[i].value / maxRev).clamp(0.05, 1.0),
+                minHeight: 6,
+                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                color: i == 0 ? AppColors.primaryTeal : AppColors.accentIndigo,
+              ),
             ),
           ],
-        ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHourlyChart(final BuildContext context, final Map<String, int> hourlySales) {
+    final theme = Theme.of(context);
+    final activeHours = hourlySales.entries.where((final e) => e.value > 0).toList()
+      ..sort((final a, final b) => b.value.compareTo(a.value));
+    final peakHour = activeHours.isNotEmpty ? activeHours.first : null;
+
+    return VyaparSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Hourly Rush Analysis',
+                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      'See which hours brought peak sales',
+                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              if (peakHour != null)
+                VyaparStatusBadge(
+                  label: 'Peak: ${peakHour.key} (${CurrencyFormatter.formatPaise(peakHour.value, showDecimals: false)})',
+                  color: AppColors.success,
+                ),
+            ],
+          ),
+          const SizedBox(height: AppDimensions.spacingMd),
+          BarChartWidget(
+            data: hourlySales,
+            title: '',
+            height: 200,
+            barColor: AppColors.primaryTeal,
+          ),
+        ],
       ),
     );
   }

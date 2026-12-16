@@ -335,24 +335,27 @@ class PeriodSelector extends StatelessWidget {
 
   @override
   Widget build(final BuildContext context) {
-    return SegmentedButton<PeriodType>(
-      segments: availablePeriods.map((final period) {
-        return ButtonSegment<PeriodType>(
-          value: period,
-          label: Text(period.label),
-          icon: Icon(period.icon, size: 18),
-        );
-      }).toList(),
-      selected: {selectedPeriod},
-      onSelectionChanged: (final selection) {
-        if (selection.isNotEmpty) {
-          onChanged(selection.first);
-        }
-      },
-      style: ButtonStyle(
-        visualDensity: VisualDensity.compact,
-        padding: WidgetStateProperty.all(
-          const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: SegmentedButton<PeriodType>(
+        segments: availablePeriods.map((final period) {
+          return ButtonSegment<PeriodType>(
+            value: period,
+            label: Text(period.label),
+            icon: Icon(period.icon, size: 16),
+          );
+        }).toList(),
+        selected: {selectedPeriod},
+        onSelectionChanged: (final selection) {
+          if (selection.isNotEmpty) {
+            onChanged(selection.first);
+          }
+        },
+        style: ButtonStyle(
+          visualDensity: VisualDensity.compact,
+          padding: WidgetStateProperty.all(
+            const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          ),
         ),
       ),
     );

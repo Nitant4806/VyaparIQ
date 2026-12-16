@@ -512,7 +512,7 @@ void main() {
 
       expect(find.text('Keshav Kathiyawadi'), findsOneWidget);
       expect(find.text('Revenue Trend'), findsOneWidget);
-      expect(find.text('Payment Methods'), findsOneWidget);
+      expect(find.text('Payment Mix'), findsOneWidget);
 
       // Scroll down to verify scrolling works cleanly
       await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -400));

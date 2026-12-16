@@ -76,6 +76,7 @@ class KPICard extends StatelessWidget {
   Widget build(final BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final isCompactMobile = MediaQuery.sizeOf(context).width < 390;
     final colorScheme = theme.colorScheme;
     final effectiveTrend = trend ??
         (growthPercent != null
@@ -86,7 +87,7 @@ class KPICard extends StatelessWidget {
     return VyaparSurface(
       onTap: onTap,
       borderRadius: AppDimensions.radiusLg,
-      padding: const EdgeInsets.all(14),
+      padding: EdgeInsets.all(isCompactMobile ? 12 : 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -99,6 +100,7 @@ class KPICard extends StatelessWidget {
                   style: AppTextStyles.labelMedium.copyWith(
                     color: colorScheme.onSurfaceVariant,
                     fontWeight: FontWeight.w600,
+                    fontSize: isCompactMobile ? 11.5 : null,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -106,18 +108,18 @@ class KPICard extends StatelessWidget {
               ),
               if (icon != null)
                 Container(
-                  width: 30,
-                  height: 30,
+                  width: isCompactMobile ? 26 : 30,
+                  height: isCompactMobile ? 26 : 30,
                   decoration: BoxDecoration(
                     color: accent.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(AppDimensions.radiusXs),
                     border: Border.all(color: accent.withValues(alpha: 0.2), width: 1),
                   ),
-                  child: Icon(icon, size: 15, color: accent),
+                  child: Icon(icon, size: isCompactMobile ? 14 : 15, color: accent),
                 ),
             ],
           ),
-          const SizedBox(height: 10),
+          SizedBox(height: isCompactMobile ? 8 : 10),
           if (isLoading)
             SizedBox(
               height: 28,
@@ -141,7 +143,7 @@ class KPICard extends StatelessWidget {
                 key: ValueKey(value),
                 style: AppTextStyles.numberHeadline.copyWith(
                   color: colorScheme.onSurface,
-                  fontSize: 22,
+                  fontSize: isCompactMobile ? 19 : 22,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -201,19 +203,27 @@ class KPICardGrid extends StatelessWidget {
 
   @override
   Widget build(final BuildContext context) {
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: crossAxisCount,
-        childAspectRatio: childAspectRatio,
-        crossAxisSpacing: AppDimensions.spacingMd,
-        mainAxisSpacing: AppDimensions.spacingMd,
-      ),
-      itemCount: kpis.length,
-      itemBuilder: (final context, final index) {
-        final kpi = kpis[index];
-        return KPICard.fromModel(kpi);
+    return LayoutBuilder(
+      builder: (final context, final constraints) {
+        final cols = constraints.maxWidth >= AppDimensions.mobileBreakpoint
+            ? (crossAxisCount < 3 ? 3 : crossAxisCount)
+            : crossAxisCount;
+        final gap = constraints.maxWidth < 400
+            ? AppDimensions.spacingSm + 4
+            : AppDimensions.spacingMd;
+        final itemWidth = (constraints.maxWidth - (gap * (cols - 1))) / cols;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: kpis
+              .map(
+                (final kpi) => SizedBox(
+                  width: itemWidth,
+                  child: KPICard.fromModel(kpi, onTap: onKpiTap),
+                ),
+              )
+              .toList(),
+        );
       },
     );
   }

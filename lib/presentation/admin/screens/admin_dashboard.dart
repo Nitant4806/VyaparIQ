@@ -65,7 +65,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           crossAxisCount: 2,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          childAspectRatio: 1.6,
+          childAspectRatio: MediaQuery.sizeOf(context).width < 450 ? 1.25 : 1.6,
           crossAxisSpacing: AppDimensions.spacingMd,
           mainAxisSpacing: AppDimensions.spacingMd,
           children: List.generate(4, (final _) => const SkeletonLoader(width: double.infinity, height: 120)),

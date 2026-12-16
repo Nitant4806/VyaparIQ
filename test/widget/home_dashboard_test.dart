@@ -133,12 +133,11 @@ void main() {
         ),
       );
 
-      expect(find.text("Today's Revenue"), findsOneWidget);
+      expect(find.text('NET REVENUE (MTD)'), findsOneWidget);
+      expect(find.text("Today's Sales"), findsOneWidget);
       expect(find.text("Today's Orders"), findsOneWidget);
-      expect(find.text('Avg Order Value'), findsOneWidget);
-      expect(find.text('Monthly Revenue'), findsOneWidget);
-      expect(find.text('Monthly Orders'), findsOneWidget);
-      expect(find.text('Monthly Avg Order'), findsOneWidget);
+      expect(find.text("Today's AOV"), findsOneWidget);
+      expect(find.text('Avg Order'), findsOneWidget);
     });
   });
 }

@@ -329,6 +329,7 @@ class BarChartWidget extends StatelessWidget {
   final bool animate;
   final double height;
   final bool horizontal;
+  final bool isCurrency;
 
   const BarChartWidget({
     super.key,
@@ -341,6 +342,7 @@ class BarChartWidget extends StatelessWidget {
     this.animate = true,
     this.height = 200,
     this.horizontal = false,
+    this.isCurrency = true,
   });
 
   @override
@@ -422,7 +424,9 @@ class BarChartWidget extends StatelessWidget {
               getTitlesWidget: (final value, final meta) => SideTitleWidget(
                 axisSide: meta.axisSide,
                 child: Text(
-                  CurrencyFormatter.formatPaiseCompact(value.toInt()),
+                  isCurrency
+                      ? CurrencyFormatter.formatPaiseCompact(value.toInt())
+                      : value.toInt().toString(),
                   style: TextStyle(
                     fontSize: 10,
                     color: theme.colorScheme.onSurfaceVariant,
@@ -476,7 +480,9 @@ class BarChartWidget extends StatelessWidget {
                     ),
                   ),
                   TextSpan(
-                    text: CurrencyFormatter.formatPaise(entries[groupIndex].value),
+                    text: isCurrency
+                        ? CurrencyFormatter.formatPaise(entries[groupIndex].value)
+                        : '${entries[groupIndex].value} orders',
                     style: theme.textTheme.titleMedium?.copyWith(
                       color: theme.colorScheme.onInverseSurface,
                       fontWeight: FontWeight.bold,
@@ -563,7 +569,9 @@ class BarChartWidget extends StatelessWidget {
               getTitlesWidget: (final value, final meta) => SideTitleWidget(
                 axisSide: meta.axisSide,
                 child: Text(
-                  CurrencyFormatter.formatPaiseCompact(value.toInt()),
+                  isCurrency
+                      ? CurrencyFormatter.formatPaiseCompact(value.toInt())
+                      : value.toInt().toString(),
                   style: TextStyle(
                     fontSize: 10,
                     color: theme.colorScheme.onSurfaceVariant,
@@ -592,7 +600,9 @@ class BarChartWidget extends StatelessWidget {
                     ),
                   ),
                   TextSpan(
-                    text: CurrencyFormatter.formatPaise(entries[groupIndex].value),
+                    text: isCurrency
+                        ? CurrencyFormatter.formatPaise(entries[groupIndex].value)
+                        : '${entries[groupIndex].value} orders',
                     style: theme.textTheme.titleMedium?.copyWith(
                       color: theme.colorScheme.onInverseSurface,
                       fontWeight: FontWeight.bold,
@@ -735,61 +745,77 @@ class _PieChartWidgetState extends State<PieChartWidget> {
               children: [
                 Expanded(
                   flex: widget.showLegend ? 3 : 5,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      PieChart(
-                        PieChartData(
-                          sectionsSpace: 2,
-                          centerSpaceRadius: widget.centerSpaceRadius,
-                          sections: entries.asMap().entries.map((final entry) {
-                            final index = entry.key;
-                            final isTouched = index == _touchedIndex;
-                            final value = entry.value.value;
-                            return PieChartSectionData(
-                              color: effectiveColors[index % effectiveColors.length],
-                              value: value.toDouble(),
-                              title: '',
-                              radius: isTouched ? 40 : 32,
-                            );
-                          }).toList(),
-                          pieTouchData: PieTouchData(
-                            enabled: true,
-                            touchCallback: (final event, final response) {
-                              if (!event.isInterestedForInteractions ||
-                                  response == null ||
-                                  response.touchedSection == null) {
-                                if (_touchedIndex != -1) setState(() => _touchedIndex = -1);
-                                return;
-                              }
-                              final idx = response.touchedSection!.touchedSectionIndex;
-                              if (idx != _touchedIndex) setState(() => _touchedIndex = idx);
-                            },
-                          ),
-                        ),
-                      ),
-                      Column(
-                        mainAxisSize: MainAxisSize.min,
+                  child: LayoutBuilder(
+                    builder: (final context, final box) {
+                      final minDim = box.maxWidth < box.maxHeight ? box.maxWidth : box.maxHeight;
+                      final scale = (minDim / 155.0).clamp(0.68, 1.0);
+                      final effectiveCenterRadius = widget.centerSpaceRadius * scale;
+                      final baseRadius = 32.0 * scale;
+                      final touchedRadius = 38.0 * scale;
+
+                      return Stack(
+                        alignment: Alignment.center,
                         children: [
-                          Text(
-                            activeEntry != null ? activeEntry.key : 'TOTAL',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 9.5,
-                              color: theme.colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w700,
+                          PieChart(
+                            PieChartData(
+                              sectionsSpace: 2,
+                              centerSpaceRadius: effectiveCenterRadius,
+                              sections: entries.asMap().entries.map((final entry) {
+                                final index = entry.key;
+                                final isTouched = index == _touchedIndex;
+                                final value = entry.value.value;
+                                return PieChartSectionData(
+                                  color: effectiveColors[index % effectiveColors.length],
+                                  value: value.toDouble(),
+                                  title: '',
+                                  radius: isTouched ? touchedRadius : baseRadius,
+                                );
+                              }).toList(),
+                              pieTouchData: PieTouchData(
+                                enabled: true,
+                                touchCallback: (final event, final response) {
+                                  if (!event.isInterestedForInteractions ||
+                                      response == null ||
+                                      response.touchedSection == null) {
+                                    if (_touchedIndex != -1) setState(() => _touchedIndex = -1);
+                                    return;
+                                  }
+                                  final idx = response.touchedSection!.touchedSectionIndex;
+                                  if (idx != _touchedIndex) setState(() => _touchedIndex = idx);
+                                },
+                              ),
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                           ),
-                          Text(
-                            CurrencyFormatter.formatPaiseCompact(activeEntry?.value ?? total),
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  activeEntry != null ? activeEntry.key : 'TOTAL',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontSize: 9.0 * scale,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  CurrencyFormatter.formatPaiseCompact(activeEntry?.value ?? total),
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontSize: 13.0 * scale,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
                             ),
                           ),
                         ],
-                      ),
-                    ],
+                      );
+                    },
                   ),
                 ),
                 if (widget.showLegend) ...[

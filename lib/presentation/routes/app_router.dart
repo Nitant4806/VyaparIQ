@@ -402,15 +402,6 @@ class ShopkeeperShell extends ConsumerWidget {
               items: items,
               selectedIndex: selectedIndex,
               onTap: (final i) => _onDestinationSelected(context, i),
-              trailingAction: IconButton(
-                tooltip: 'Logout',
-                icon: const Icon(Icons.logout_rounded, size: 20),
-                onPressed: () async {
-                  await ref.read(authStateProvider.notifier).signOut();
-                  ref.read(selectedBusinessProvider.notifier).state = null;
-                  if (context.mounted) context.go('/auth/login');
-                },
-              ),
             ),
           );
         }
@@ -427,11 +418,6 @@ class ShopkeeperShell extends ConsumerWidget {
                   final current = ref.read(themeModeProvider);
                   ref.read(themeModeProvider.notifier).state =
                       current == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
-                },
-                onLogout: () async {
-                  await ref.read(authStateProvider.notifier).signOut();
-                  ref.read(selectedBusinessProvider.notifier).state = null;
-                  if (context.mounted) context.go('/auth/login');
                 },
               ),
               Expanded(child: child),
@@ -484,6 +470,7 @@ class _VyaparBottomNavBar extends StatelessWidget {
   Widget build(final BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final isCompactMobile = MediaQuery.sizeOf(context).width < 390;
     final bg = isDark ? AppColors.surfaceDark : AppColors.surfaceLight;
     final border = isDark ? AppColors.borderDark : AppColors.borderLight;
     final activeColor = isDark ? AppColors.primaryTealLight : AppColors.primaryTealDark;
@@ -503,7 +490,7 @@ class _VyaparBottomNavBar extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 64,
+          height: isCompactMobile ? 60 : 64,
           child: Row(
             children: [
               ...items.asMap().entries.map((final entry) {
@@ -518,14 +505,17 @@ class _VyaparBottomNavBar extends StatelessWidget {
                       children: [
                         AnimatedContainer(
                           duration: const Duration(milliseconds: 180),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isCompactMobile ? 10 : 14,
+                            vertical: 4,
+                          ),
                           decoration: BoxDecoration(
                             color: selected ? activeColor.withValues(alpha: 0.13) : Colors.transparent,
                             borderRadius: BorderRadius.circular(AppDimensions.radiusFull),
                           ),
                           child: Icon(
                             selected ? item.activeIcon : item.icon,
-                            size: 21,
+                            size: isCompactMobile ? 20 : 21,
                             color: selected ? activeColor : theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
@@ -533,7 +523,7 @@ class _VyaparBottomNavBar extends StatelessWidget {
                         Text(
                           item.label,
                           style: AppTextStyles.labelSmall.copyWith(
-                            fontSize: 10.5,
+                            fontSize: isCompactMobile ? 10 : 10.5,
                             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                             color: selected ? activeColor : theme.colorScheme.onSurfaceVariant,
                           ),

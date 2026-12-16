@@ -1,4 +1,5 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+import '../../core/utils/currency_formatter.dart';
 
 part 'transaction_model.freezed.dart';
 part 'transaction_model.g.dart';
@@ -45,8 +46,8 @@ extension TransactionModelX on TransactionModel {
   double get discountRupees => discountPaise / 100;
   double get refundRupees => refundPaise / 100;
   
-  String get formattedGrossAmount => '₹${grossAmountRupees.toStringAsFixed(2)}';
-  String get formattedNetAmount => '₹${netAmountRupees.toStringAsFixed(2)}';
+  String get formattedGrossAmount => CurrencyFormatter.formatPaise(grossAmountPaise);
+  String get formattedNetAmount => CurrencyFormatter.formatPaise(netAmountPaise);
   
   DateTime get dateOnly => DateTime(transactionDate.year, transactionDate.month, transactionDate.day);
   
@@ -62,6 +63,6 @@ extension TransactionItemModelX on TransactionItemModel {
   double get lineTotalRupees => computedLineTotalPaise / 100;
   double get unitPriceRupees => unitPricePaise / 100;
 
-  String get formattedUnitPrice => '₹${unitPriceRupees.toStringAsFixed(2)}';
-  String get formattedLineTotal => '₹${lineTotalRupees.toStringAsFixed(2)}';
+  String get formattedUnitPrice => CurrencyFormatter.formatPaise(unitPricePaise);
+  String get formattedLineTotal => CurrencyFormatter.formatPaise(computedLineTotalPaise);
 }

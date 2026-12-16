@@ -1,4 +1,5 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+import '../../core/utils/currency_formatter.dart';
 import 'insight_model.dart';
 import 'report_model.dart';
 
@@ -155,9 +156,9 @@ extension DailySummaryModelX on DailySummaryModel {
   double get netSalesRupees => netSalesPaise / 100;
   double get averageOrderValueRupees => averageOrderValuePaise / 100;
   
-  String get formattedTotalSales => '₹${totalSalesRupees.toStringAsFixed(2)}';
-  String get formattedNetSales => '₹${netSalesRupees.toStringAsFixed(2)}';
-  String get formattedAverageOrder => '₹${averageOrderValueRupees.toStringAsFixed(2)}';
+  String get formattedTotalSales => CurrencyFormatter.formatPaise(totalSalesPaise);
+  String get formattedNetSales => CurrencyFormatter.formatPaise(netSalesPaise);
+  String get formattedAverageOrder => CurrencyFormatter.formatPaise(averageOrderValuePaise);
   
   bool get isComplete => dataCompleteness == 'complete';
   bool get isPartial => dataCompleteness == 'partial';
@@ -172,10 +173,10 @@ extension SalesAnalyticsModelX on SalesAnalyticsModel {
   double get weeklyRevenueRupees => weeklyRevenuePaise / 100;
   double get monthlyRevenueRupees => monthlyRevenuePaise / 100;
   
-  String get formattedGrossSales => '₹${grossSalesRupees.toStringAsFixed(2)}';
-  String get formattedNetSales => '₹${netSalesRupees.toStringAsFixed(2)}';
-  String get formattedAverageOrder => '₹${averageOrderValueRupees.toStringAsFixed(2)}';
-  String get formattedMonthlyRevenue => '₹${monthlyRevenueRupees.toStringAsFixed(2)}';
+  String get formattedGrossSales => CurrencyFormatter.formatPaise(grossSalesPaise);
+  String get formattedNetSales => CurrencyFormatter.formatPaise(netSalesPaise);
+  String get formattedAverageOrder => CurrencyFormatter.formatPaise(averageOrderValuePaise);
+  String get formattedMonthlyRevenue => CurrencyFormatter.formatPaise(monthlyRevenuePaise);
   
   String get growthDisplay {
     final sign = revenueGrowthPercent >= 0 ? '+' : '';
@@ -190,10 +191,10 @@ extension ProductPerformanceModelX on ProductPerformanceModel {
   double get averagePriceRupees => averagePricePaise / 100;
   double get contributionMarginRupees => (contributionMarginPaise ?? 0) / 100;
   
-  String get formattedRevenue => '₹${revenueRupees.toStringAsFixed(2)}';
-  String get formattedAveragePrice => '₹${averagePriceRupees.toStringAsFixed(2)}';
-  String get formattedContributionMargin => contributionMarginPaise != null 
-      ? '₹${contributionMarginRupees.toStringAsFixed(2)}' 
+  String get formattedRevenue => CurrencyFormatter.formatPaise(revenuePaise);
+  String get formattedAveragePrice => CurrencyFormatter.formatPaise(averagePricePaise);
+  String get formattedContributionMargin => contributionMarginPaise != null
+      ? CurrencyFormatter.formatPaise(contributionMarginPaise!)
       : 'N/A';
   String get formattedContributionMarginPercent => contributionMarginPercent != null
       ? '${contributionMarginPercent!.toStringAsFixed(1)}%'

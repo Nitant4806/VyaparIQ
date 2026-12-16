@@ -11,7 +11,9 @@ import '../../../../presentation/providers/app_providers.dart';
 import '../../../../presentation/providers/shopkeeper_providers.dart';
 import '../../../../presentation/shared/widgets/chart_widgets.dart';
 import '../../../../presentation/shared/widgets/error_states.dart';
+import '../../../../presentation/shared/widgets/kpi_card.dart';
 import '../../../../presentation/shared/widgets/loading_states.dart';
+import '../../../../presentation/shared/widgets/vyapar_components.dart';
 
 class BusinessJourneyScreen extends ConsumerStatefulWidget {
   const BusinessJourneyScreen({super.key});
@@ -141,23 +143,28 @@ class _BusinessJourneyScreenState extends ConsumerState<BusinessJourneyScreen> {
             
             const SizedBox(height: AppDimensions.spacingLg),
             
-            // Revenue Trend
-            if (state.monthlyRevenue.isNotEmpty)
+            // Journey Milestones (Best Month, Active Months, Reports Published)
+            _buildJourneyMilestones(context, state),
+            
+            const SizedBox(height: AppDimensions.spacingLg),
+            
+            // Month-over-Month Revenue Trend (only when >= 2 months exist; avoids repeating Home's daily chart)
+            if (state.monthlyRevenue.length >= 2) ...[
               _buildRevenueTrend(context, state),
+              const SizedBox(height: AppDimensions.spacingLg),
+            ],
             
-            const SizedBox(height: AppDimensions.spacingLg),
-            
-            // Orders Trend
-            if (state.monthlyOrders.isNotEmpty)
+            // Month-over-Month Orders Trend (only when >= 2 months exist)
+            if (state.monthlyOrders.length >= 2) ...[
               _buildOrdersTrend(context, state),
+              const SizedBox(height: AppDimensions.spacingLg),
+            ],
             
-            const SizedBox(height: AppDimensions.spacingLg),
-            
-            // Revenue vs Orders Comparison
-            if (state.monthlyRevenue.isNotEmpty && state.monthlyOrders.isNotEmpty)
-              _buildRevenueVsOrders(context, state),
-            
-            const SizedBox(height: AppDimensions.spacingLg),
+            // Average Order Value (AOV) Progression by Month (only when >= 2 months exist)
+            if (state.monthlyRevenue.length >= 2 && state.monthlyOrders.length >= 2) ...[
+              _buildAovTrend(context, state),
+              const SizedBox(height: AppDimensions.spacingLg),
+            ],
             
             // Monthly Breakdown Table
             _buildMonthlyBreakdown(context, state),
@@ -178,166 +185,223 @@ class _BusinessJourneyScreenState extends ConsumerState<BusinessJourneyScreen> {
   Widget _buildSummaryStats(final BuildContext context, final BusinessJourneyState state) {
     final revenueValues = state.monthlyRevenue.values.toList();
     final ordersValues = state.monthlyOrders.values.toList();
-    
+
     final totalRevenue = revenueValues.fold(0, (final a, final b) => a + b);
     final totalOrders = ordersValues.fold(0, (final a, final b) => a + b);
     final avgRevenue = revenueValues.isNotEmpty ? totalRevenue / revenueValues.length : 0;
     final avgOrderValue = totalOrders > 0 ? totalRevenue / totalOrders : 0;
 
-    // Calculate growth
-    String? growthText;
-    Color? growthColor;
+    double? growthPercent;
     if (revenueValues.length >= 2) {
       final first = revenueValues.first;
       final last = revenueValues.last;
       if (first > 0) {
-        final growth = (last - first) / first * 100;
-        growthText = '${growth >= 0 ? '+' : ''}${growth.toStringAsFixed(1)}%';
-        growthColor = growth >= 0 ? AppColors.success : AppColors.danger;
+        growthPercent = (last - first) / first * 100;
       }
     }
 
-    return Row(
-      children: [
-        Expanded(
-          child: _JourneyStatCard(
-            label: 'Total Revenue',
-            value: CurrencyFormatter.formatPaise(totalRevenue),
-            icon: Icons.currency_rupee,
-            color: AppColors.success,
-            trend: growthText,
-            trendColor: growthColor,
+    final kpis = [
+      KPICardModel(
+        key: 'journey_total_revenue',
+        label: 'Total Revenue',
+        value: CurrencyFormatter.formatPaise(totalRevenue),
+        growthPercent: growthPercent,
+        comparisonLabel: growthPercent != null ? 'period growth' : null,
+        icon: Icons.currency_rupee_rounded,
+        iconColor: AppColors.success,
+      ),
+      KPICardModel(
+        key: 'journey_total_orders',
+        label: 'Total Orders',
+        value: totalOrders.toString(),
+        icon: Icons.shopping_cart_rounded,
+        iconColor: AppColors.primaryTeal,
+      ),
+      KPICardModel(
+        key: 'journey_avg_monthly',
+        label: 'Avg Monthly',
+        value: CurrencyFormatter.formatPaise(avgRevenue.round()),
+        icon: Icons.trending_up_rounded,
+        iconColor: AppColors.warning,
+      ),
+      KPICardModel(
+        key: 'journey_aov',
+        label: 'Avg Order Value',
+        value: CurrencyFormatter.formatPaise(avgOrderValue.round()),
+        icon: Icons.analytics_rounded,
+        iconColor: AppColors.info,
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (final ctx, final constraints) {
+        final cols = constraints.maxWidth >= AppDimensions.tabletBreakpoint ? 4 : 2;
+        return KPICardGrid(kpis: kpis, crossAxisCount: cols);
+      },
+    );
+  }
+
+  Widget _buildJourneyMilestones(final BuildContext context, final BusinessJourneyState state) {
+    final theme = Theme.of(context);
+    final entries = state.monthlyRevenue.entries.toList()
+      ..sort((final a, final b) => b.value.compareTo(a.value));
+    final bestMonth = entries.isNotEmpty ? entries.first : null;
+    final slowMonth = entries.length >= 2 ? entries.last : null;
+
+    return VyaparSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Journey Milestones',
+            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
-        ),
-        const SizedBox(width: AppDimensions.spacingMd),
-        Expanded(
-          child: _JourneyStatCard(
-            label: 'Total Orders',
-            value: totalOrders.toString(),
-            icon: Icons.shopping_cart,
-            color: AppColors.primaryTeal,
+          const SizedBox(height: 2),
+          Text(
+            'Long-term performance across ${state.monthlyRevenue.length} active ${state.monthlyRevenue.length == 1 ? 'month' : 'months'} • ${state.reports.length} published ${state.reports.length == 1 ? 'report' : 'reports'}',
+            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
-        ),
-        const SizedBox(width: AppDimensions.spacingMd),
-        Expanded(
-          child: _JourneyStatCard(
-            label: 'Avg Monthly Revenue',
-            value: CurrencyFormatter.formatPaise(avgRevenue.round()),
-            icon: Icons.trending_up,
-            color: AppColors.warning,
-          ),
-        ),
-        const SizedBox(width: AppDimensions.spacingMd),
-        Expanded(
-          child: _JourneyStatCard(
-            label: 'Avg Order Value',
-            value: CurrencyFormatter.formatPaise(avgOrderValue.round()),
-            icon: Icons.analytics,
-            color: AppColors.info,
-          ),
-        ),
-      ],
+          if (bestMonth != null) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                VyaparStatusBadge(
+                  label: 'Best Month: ${bestMonth.key} (${CurrencyFormatter.formatPaise(bestMonth.value, showDecimals: false)})',
+                  color: AppColors.success,
+                  icon: Icons.emoji_events_rounded,
+                ),
+                if (slowMonth != null)
+                  VyaparStatusBadge(
+                    label: 'Slowest Month: ${slowMonth.key} (${CurrencyFormatter.formatPaise(slowMonth.value, showDecimals: false)})',
+                    color: AppColors.warning,
+                  ),
+              ],
+            ),
+          ],
+          if (state.monthlyRevenue.length < 2) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Month-over-month comparison graphs will appear automatically once 2 or more months of data are recorded.',
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
   Widget _buildRevenueTrend(final BuildContext context, final BusinessJourneyState state) {
     final theme = Theme.of(context);
+    final totalPaise = state.monthlyRevenue.values.fold(0, (final a, final b) => a + b);
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppDimensions.spacingMd),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('Revenue Trend', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
-                Text(
-                  'Total: ${CurrencyFormatter.formatPaise(state.monthlyRevenue.values.fold(0, (final a, final b) => a + b))}',
-                  style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+    return VyaparSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Monthly Revenue Growth',
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                 ),
-              ],
-            ),
-            const SizedBox(height: AppDimensions.spacingMd),
-            LineChartWidget(
-              data: state.monthlyRevenue,
-              title: '',
-              height: 250,
-              gradientStartColor: AppColors.primaryTeal,
-              gradientEndColor: AppColors.primaryTeal.withValues( alpha: 0.0),
-            ),
-          ],
-        ),
+              ),
+              Text(
+                'Total: ${CurrencyFormatter.formatPaiseCompact(totalPaise)}',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: AppColors.primaryTealLight,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppDimensions.spacingMd),
+          LineChartWidget(
+            data: state.monthlyRevenue,
+            title: '',
+            height: 220,
+            gradientStartColor: AppColors.primaryTeal,
+            gradientEndColor: AppColors.primaryTeal.withValues(alpha: 0.0),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildOrdersTrend(final BuildContext context, final BusinessJourneyState state) {
     final theme = Theme.of(context);
+    final totalOrders = state.monthlyOrders.values.fold(0, (final a, final b) => a + b);
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppDimensions.spacingMd),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('Orders Trend', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
-                Text(
-                  'Total: ${state.monthlyOrders.values.fold(0, (final a, final b) => a + b)}',
-                  style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+    return VyaparSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Monthly Orders Volume',
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                 ),
-              ],
-            ),
-            const SizedBox(height: AppDimensions.spacingMd),
-            BarChartWidget(
-              data: state.monthlyOrders,
-              title: '',
-              height: 200,
-              horizontal: true,
-              barColor: AppColors.primaryTeal,
-            ),
-          ],
-        ),
+              ),
+              Text(
+                'Total: $totalOrders',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppDimensions.spacingMd),
+          BarChartWidget(
+            data: state.monthlyOrders,
+            title: '',
+            height: 210,
+            isCurrency: false,
+            barColor: AppColors.accentIndigo,
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildRevenueVsOrders(final BuildContext context, final BusinessJourneyState state) {
+  Widget _buildAovTrend(final BuildContext context, final BusinessJourneyState state) {
     final theme = Theme.of(context);
-
-    // Align keys
-    final allMonths = <String>{...state.monthlyRevenue.keys, ...state.monthlyOrders.keys}.toList();
-    allMonths.sort();
-
-    final revenueData = <String, int>{};
-    final ordersData = <String, int>{};
+    final allMonths = <String>{...state.monthlyRevenue.keys, ...state.monthlyOrders.keys}.toList()..sort();
+    final aovData = <String, int>{};
 
     for (final month in allMonths) {
-      revenueData[month] = state.monthlyRevenue[month] ?? 0;
-      ordersData[month] = state.monthlyOrders[month] ?? 0;
+      final rev = state.monthlyRevenue[month] ?? 0;
+      final ord = state.monthlyOrders[month] ?? 0;
+      aovData[month] = ord > 0 ? (rev / ord).round() : 0;
     }
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppDimensions.spacingMd),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Revenue vs Orders', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
-            const SizedBox(height: AppDimensions.spacingMd),
-            ComparisonBarChart(
-              currentData: revenueData,
-              previousData: ordersData,
-              title: '',
-              previousColor: AppColors.warning,
-              height: 250,
+    return VyaparSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Average Order Value (AOV) Trend',
+            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Track whether customer spend per order is growing month over month',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: AppDimensions.spacingMd),
+          BarChartWidget(
+            data: aovData,
+            title: '',
+            height: 210,
+            barColor: AppColors.warning,
+          ),
+        ],
       ),
     );
   }
@@ -552,49 +616,5 @@ class _BusinessJourneyScreenState extends ConsumerState<BusinessJourneyScreen> {
 
   String _formatDate(final DateTime date) {
     return '${date.day}/${date.month}/${date.year}';
-  }
-}
-
-class _JourneyStatCard extends StatelessWidget {
-  final String label;
-  final String value;
-  final IconData icon;
-  final Color color;
-  final String? trend;
-  final Color? trendColor;
-
-  const _JourneyStatCard({
-    required this.label,
-    required this.value,
-    required this.icon,
-    required this.color,
-    this.trend,
-    this.trendColor,
-  });
-
-  @override
-  Widget build(final BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Container(
-      padding: const EdgeInsets.all(AppDimensions.spacingMd),
-      decoration: BoxDecoration(
-        color: color.withValues( alpha: 0.1),
-        borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
-        border: Border.all(color: color.withValues( alpha: 0.3)),
-      ),
-      child: Column(
-        children: [
-          Icon(icon, color: color, size: 28),
-          const SizedBox(height: 8),
-          Text(value, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold, color: color)),
-          Text(label, style: theme.textTheme.labelSmall?.copyWith(color: color)),
-          if (trend != null) ...[
-            const SizedBox(height: 4),
-            Text(trend!, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: trendColor ?? color)),
-          ],
-        ],
-      ),
-    );
   }
 }

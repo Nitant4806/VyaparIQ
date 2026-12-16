@@ -164,11 +164,12 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                 LayoutBuilder(
                   builder: (final ctx, final constraints) {
                     final cols = constraints.maxWidth >= AppDimensions.mobileBreakpoint ? 3 : 2;
+                    final aspect = constraints.maxWidth < 450 ? 1.3 : 1.75;
                     return GridView.count(
                       crossAxisCount: cols,
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
-                      childAspectRatio: 1.75,
+                      childAspectRatio: aspect,
                       crossAxisSpacing: AppDimensions.spacingMd,
                       mainAxisSpacing: AppDimensions.spacingMd,
                       children: List.generate(
@@ -201,7 +202,6 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
     final BusinessModel? business,
     final DashboardDataModel data,
   ) {
-    final l10n = AppLocalizations.of(context);
     final isEmpty = data.todaySummary.totalOrders == 0 &&
         data.monthlyAnalytics.totalOrders == 0 &&
         data.recentDays.isEmpty;
@@ -209,7 +209,6 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
     return LayoutBuilder(
       builder: (final ctx, final constraints) {
         final isWide = constraints.maxWidth >= AppDimensions.mobileBreakpoint;
-        final isDesktop = constraints.maxWidth >= AppDimensions.tabletBreakpoint;
 
         return SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -226,11 +225,11 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                   _buildHeader(context, business, data),
                   const SizedBox(height: AppDimensions.spacingMd),
                   _buildHeroSummary(context, business, data),
-                  const SizedBox(height: AppDimensions.spacingMd),
-                  _buildQuickActions(context, business, data),
-                  const SizedBox(height: AppDimensions.spacingLg),
+                  const SizedBox(height: 12),
 
-                  if (isEmpty)
+                  if (isEmpty) ...[
+                    _buildQuickActions(context, business, data),
+                    const SizedBox(height: AppDimensions.spacingLg),
                     VyaparFadeIn(
                       child: EmptyState(
                         icon: Icons.bar_chart_rounded,
@@ -249,21 +248,10 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                               )
                             : null,
                       ),
-                    )
-                  else ...[
-                    VyaparSectionHeader(
-                      kicker: 'Key Performance Indicators',
-                      title: 'Business Snapshot',
-                      subtitle: 'Calculated from verified transactions in integer paise',
-                      trailing: VyaparActionButton(
-                        label: l10n.t('business_journey'),
-                        icon: Icons.timeline_rounded,
-                        onPressed: () => context.go('/shopkeeper/business-journey'),
-                      ),
                     ),
-                    const SizedBox(height: 12),
-                    _buildResponsiveKpiGrid(context, data, isDesktop ? 3 : (isWide ? 3 : 2)),
-                    const SizedBox(height: AppDimensions.spacingLg),
+                  ] else ...[
+                    _buildTodaySummaryStrip(context, data),
+                    const SizedBox(height: AppDimensions.spacingMd),
 
                     if (isWide)
                       Row(
@@ -280,6 +268,8 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                       _buildDailySalesPieSection(context, data),
                     ],
 
+                    const SizedBox(height: AppDimensions.spacingMd),
+                    _buildQuickActions(context, business, data),
                     const SizedBox(height: AppDimensions.spacingMd),
 
                     if (isWide && data.monthlyAnalytics.weekdayComparison.isNotEmpty)
@@ -346,19 +336,23 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
   ) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final date = data.todaySummary.summaryDate;
+    final ownerName = business?.ownerName?.trim() ?? '';
+    final ownerKicker = ownerName.isNotEmpty
+        ? 'WELCOME, ${ownerName.toUpperCase()}'
+        : 'OWNER COMMAND CENTER';
 
-    return VyaparSurface(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           if (business?.logoUrl != null && business!.logoUrl!.isNotEmpty)
             ClipRRect(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(14),
               child: Image.network(
                 business.logoUrl!,
-                width: 44,
-                height: 44,
+                width: 48,
+                height: 48,
                 fit: BoxFit.cover,
                 errorBuilder: (final _, final __, final ___) =>
                     _buildPlaceholderLogo(business.businessName),
@@ -371,26 +365,28 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        business?.businessName ?? 'Your Business',
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    VyaparStatusBadge(
-                      label: business?.categoryDisplay ?? 'Business',
-                      color: isDark ? AppColors.primaryTealLight : AppColors.primaryTealDark,
-                    ),
-                  ],
+                Text(
+                  ownerKicker,
+                  style: AppTextStyles.kicker.copyWith(
+                    color: isDark ? AppColors.primaryTealLight : AppColors.primaryTealDark,
+                    fontSize: 9.5,
+                    letterSpacing: 1.1,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 1),
+                Text(
+                  business?.businessName ?? 'Your Business',
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 21,
+                    letterSpacing: -0.4,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
                 Row(
                   children: [
                     Container(
@@ -401,12 +397,13 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                         shape: BoxShape.circle,
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 5),
                     Flexible(
                       child: Text(
-                        'Synced ${_formatRelativeTime(data.todaySummary.calculatedAt)} • ${date.day} ${_monthName(date.month)} ${date.year}',
+                        '${business?.categoryDisplay ?? 'Business'} • Synced ${_formatRelativeTime(data.todaySummary.calculatedAt)}',
                         style: AppTextStyles.bodySmall.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
+                          fontSize: 11.5,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -418,19 +415,44 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          Container(
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.surfaceElevatedDark : AppColors.surfaceWellLight,
+          if (business != null)
+            InkWell(
+              onTap: () => _showUploadDailyFileDialog(business.id),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: isDark ? AppColors.borderDark : AppColors.borderLight,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isDark ? AppColors.borderDark : AppColors.borderLight,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.add_rounded,
+                      size: 16,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Upload',
+                      style: AppTextStyles.labelMedium.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            child: IconButton(
-              icon: const Icon(Icons.notifications_none_rounded, size: 20),
-              tooltip: AppLocalizations.of(context).t('notifications'),
-              onPressed: () => _showNotificationsSheet(context),
-            ),
+          const SizedBox(width: 6),
+          IconButton(
+            icon: const Icon(Icons.notifications_none_rounded, size: 22),
+            tooltip: AppLocalizations.of(context).t('notifications'),
+            onPressed: () => _showNotificationsSheet(context),
           ),
         ],
       ),
@@ -447,7 +469,10 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
     final monthly = data.monthlyAnalytics;
     final prevMonth = data.previousMonthAnalytics;
 
-    final primaryAmount = isMonth ? monthly.formattedMonthlyRevenue : today.formattedNetSales;
+    final primaryAmount = CurrencyFormatter.formatPaise(
+      isMonth ? monthly.monthlyRevenuePaise : today.netSalesPaise,
+      showDecimals: false,
+    );
     final dayGrowth = prevMonth.dailySalesAveragePaise > 0
         ? ((today.netSalesPaise - prevMonth.dailySalesAveragePaise) /
             prevMonth.dailySalesAveragePaise *
@@ -455,15 +480,15 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
         : null;
 
     return VyaparHeroCard(
-      kicker: isMonth ? 'Month-to-Date Net Revenue' : 'Latest Active Day Net Revenue',
+      kicker: isMonth ? 'NET REVENUE (MTD)' : 'NET REVENUE (TODAY)',
       primaryValue: primaryAmount,
       subtitle: isMonth
-          ? '${monthly.totalOrders} verified orders this period • INR'
-          : '${today.totalOrders} orders on ${today.summaryDate.day} ${_monthName(today.summaryDate.month)} ${today.summaryDate.year}',
+          ? '${monthly.totalOrders} verified orders'
+          : '${today.totalOrders} orders on ${today.summaryDate.day} ${_monthName(today.summaryDate.month)}',
       growthPercent: isMonth
           ? (prevMonth.monthlyRevenuePaise > 0 ? monthly.revenueGrowthPercent : null)
           : dayGrowth,
-      growthLabel: isMonth ? 'vs prev month' : 'vs prev avg day',
+      growthLabel: isMonth ? 'vs last mo' : 'vs avg day',
       trailingAction: VyaparSegmentedControl<_HeroPeriodMode>(
         items: const [_HeroPeriodMode.latestDay, _HeroPeriodMode.monthToDate],
         selected: _heroMode,
@@ -473,17 +498,82 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
       breakdownItems: [
         (
           label: 'Gross Sales',
-          value: isMonth ? monthly.formattedGrossSales : today.formattedTotalSales,
+          value: CurrencyFormatter.formatPaise(
+            isMonth ? monthly.grossSalesPaise : today.totalSalesPaise,
+            showDecimals: false,
+          ),
         ),
         (
           label: 'Discounts',
           value: CurrencyFormatter.formatPaise(
             isMonth ? monthly.totalDiscountsPaise : today.totalDiscountsPaise,
+            showDecimals: false,
           ),
         ),
         (
-          label: 'Orders',
-          value: (isMonth ? monthly.totalOrders : today.totalOrders).toString(),
+          label: 'Avg Order',
+          value: CurrencyFormatter.formatPaise(
+            isMonth ? monthly.averageOrderValuePaise : today.averageOrderValuePaise,
+            showDecimals: false,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTodaySummaryStrip(
+    final BuildContext context,
+    final DashboardDataModel data,
+  ) {
+    final theme = Theme.of(context);
+    final today = data.todaySummary;
+
+    Widget buildMiniTile(final String label, final String value) {
+      return Expanded(
+        child: VyaparSurface(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          borderRadius: AppDimensions.radiusMd,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: AppTextStyles.labelSmall.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontSize: 11,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                value,
+                style: AppTextStyles.numberHeadline.copyWith(
+                  color: theme.colorScheme.onSurface,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 16,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        buildMiniTile(
+          "Today's Sales",
+          CurrencyFormatter.formatPaise(today.netSalesPaise, showDecimals: false),
+        ),
+        const SizedBox(width: 10),
+        buildMiniTile("Today's Orders", today.totalOrders.toString()),
+        const SizedBox(width: 10),
+        buildMiniTile(
+          "Today's AOV",
+          CurrencyFormatter.formatPaise(today.averageOrderValuePaise, showDecimals: false),
         ),
       ],
     );
@@ -494,41 +584,45 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
     final BusinessModel? business,
     final DashboardDataModel data,
   ) {
-    return Wrap(
-      spacing: AppDimensions.spacingSm,
-      runSpacing: AppDimensions.spacingSm,
-      children: [
-        VyaparActionButton(
-          label: 'Upload Daily Data',
-          icon: Icons.upload_file_rounded,
-          primary: true,
-          onPressed: business == null ? null : () => _showUploadDailyFileDialog(business.id),
-        ),
-        VyaparActionButton(
-          label: 'Target Graph',
-          icon: Icons.track_changes_rounded,
-          onPressed: () => context.go('/shopkeeper/targets'),
-        ),
-        VyaparActionButton(
-          label: 'Request Data Update',
-          icon: Icons.sync_alt_rounded,
-          onPressed: business == null
-              ? null
-              : () => _showRequestDataUpdateDialog(business.id, data.todaySummary.summaryDate),
-        ),
-        VyaparActionButton(
-          label: 'Add Day Comment',
-          icon: Icons.edit_note_rounded,
-          onPressed: business == null
-              ? null
-              : () => _showAddDailyNoteDialog(business.id, data.todaySummary.summaryDate),
-        ),
-        VyaparActionButton(
-          label: 'Daily Analysis',
-          icon: Icons.insights_rounded,
-          onPressed: () => context.go('/shopkeeper/daily-analytics'),
-        ),
-      ],
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          VyaparActionButton(
+            label: 'Target Graph',
+            icon: Icons.track_changes_rounded,
+            onPressed: () => context.go('/shopkeeper/targets'),
+          ),
+          const SizedBox(width: AppDimensions.spacingSm),
+          VyaparActionButton(
+            label: 'Daily Analysis',
+            icon: Icons.insights_rounded,
+            onPressed: () => context.go('/shopkeeper/daily-analytics'),
+          ),
+          const SizedBox(width: AppDimensions.spacingSm),
+          VyaparActionButton(
+            label: 'Business Journey',
+            icon: Icons.timeline_rounded,
+            onPressed: () => context.go('/shopkeeper/business-journey'),
+          ),
+          const SizedBox(width: AppDimensions.spacingSm),
+          VyaparActionButton(
+            label: 'Add Day Comment',
+            icon: Icons.edit_note_rounded,
+            onPressed: business == null
+                ? null
+                : () => _showAddDailyNoteDialog(business.id, data.todaySummary.summaryDate),
+          ),
+          const SizedBox(width: AppDimensions.spacingSm),
+          VyaparActionButton(
+            label: 'Request Data Update',
+            icon: Icons.sync_alt_rounded,
+            onPressed: business == null
+                ? null
+                : () => _showRequestDataUpdateDialog(business.id, data.todaySummary.summaryDate),
+          ),
+        ],
+      ),
     );
   }
 
@@ -661,20 +755,76 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
   }
 
   Widget _buildRevenueChart(final BuildContext context, final DashboardDataModel data) {
+    final theme = Theme.of(context);
     final recentDays = data.recentDays;
+    final sortedBySales = [...recentDays]
+      ..sort((final a, final b) => b.netSalesPaise.compareTo(a.netSalesPaise));
+    final peakDay = sortedBySales.isNotEmpty ? sortedBySales.first : null;
+    final lowDay = sortedBySales.length >= 2 ? sortedBySales.last : null;
+
+    double? trendPct;
+    if (recentDays.length >= 4) {
+      final mid = recentDays.length ~/ 2;
+      final firstHalf = recentDays.take(mid).fold<int>(0, (final s, final d) => s + d.netSalesPaise) / mid;
+      final secondHalf = recentDays.skip(mid).fold<int>(0, (final s, final d) => s + d.netSalesPaise) /
+          (recentDays.length - mid);
+      if (firstHalf > 0) {
+        trendPct = ((secondHalf - firstHalf) / firstHalf) * 100;
+      }
+    }
+
     return VyaparSurface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          VyaparSectionHeader(
-            kicker: '30-Day Trajectory',
-            title: 'Revenue Trend',
-            subtitle: 'Daily net revenue across recent active days',
-            trailing: VyaparStatusBadge(
-              label: CurrencyFormatter.formatPaiseCompact(data.monthlyAnalytics.monthlyRevenuePaise),
-              color: AppColors.primaryTeal,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Revenue Trend',
+                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      'Last ${recentDays.length} active days',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (trendPct != null)
+                VyaparDeltaChip(percent: trendPct, label: 'trend')
+              else
+                VyaparStatusBadge(
+                  label: CurrencyFormatter.formatPaiseCompact(data.monthlyAnalytics.monthlyRevenuePaise),
+                  color: AppColors.primaryTeal,
+                ),
+            ],
           ),
+          if (peakDay != null) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                VyaparStatusBadge(
+                  label:
+                      'Peak: ${_shortWeekday(peakDay.summaryDate.weekday)} ${peakDay.summaryDate.day}/${peakDay.summaryDate.month} • ${CurrencyFormatter.formatPaise(peakDay.netSalesPaise, showDecimals: false)}',
+                  color: AppColors.success,
+                ),
+                if (lowDay != null)
+                  VyaparStatusBadge(
+                    label:
+                        'Low: ${_shortWeekday(lowDay.summaryDate.weekday)} ${lowDay.summaryDate.day}/${lowDay.summaryDate.month} • ${CurrencyFormatter.formatPaise(lowDay.netSalesPaise, showDecimals: false)}',
+                    color: AppColors.warning,
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: AppDimensions.spacingMd),
           if (recentDays.isEmpty)
             const Padding(
@@ -688,7 +838,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                   '${day.summaryDate.day}/${day.summaryDate.month}': day.netSalesPaise,
               },
               title: '',
-              height: 220,
+              height: 205,
               gradientStartColor: AppColors.primaryTeal,
               gradientEndColor: AppColors.primaryTeal.withValues(alpha: 0.0),
             ),
@@ -698,6 +848,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
   }
 
   Widget _buildDailySalesPieSection(final BuildContext context, final DashboardDataModel data) {
+    final theme = Theme.of(context);
     final paymentData = data.monthlyAnalytics.paymentMethodBreakdown;
     final today = data.todaySummary;
     final dailyBreakdown = <String, int>{
@@ -705,31 +856,94 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
       if (today.totalDiscountsPaise > 0) 'Discounts': today.totalDiscountsPaise,
       if (today.totalRefundsPaise > 0) 'Refunds': today.totalRefundsPaise,
     };
-    final pieData = paymentData.isNotEmpty ? paymentData : dailyBreakdown;
+    final mixData = paymentData.isNotEmpty ? paymentData : dailyBreakdown;
+    final entries = mixData.entries.where((final e) => e.value > 0).toList()
+      ..sort((final a, final b) => b.value.compareTo(a.value));
+    final total = entries.fold<int>(0, (final s, final e) => s + e.value);
+    const segmentColors = [
+      AppColors.primaryTeal,
+      AppColors.warning,
+      AppColors.accentIndigo,
+      AppColors.info,
+      AppColors.accentViolet,
+    ];
 
     return VyaparSurface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          VyaparSectionHeader(
-            kicker: 'Channel Mix',
-            title: paymentData.isNotEmpty
-                ? 'Payment Methods'
-                : 'Daily Mix (${today.summaryDate.day}/${today.summaryDate.month})',
-            subtitle: 'Tap a slice or legend item to inspect',
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  paymentData.isNotEmpty ? 'Payment Mix' : 'Daily Mix (${today.summaryDate.day}/${today.summaryDate.month})',
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              InkWell(
+                onTap: () => context.go('/shopkeeper/analytics'),
+                borderRadius: BorderRadius.circular(6),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Analytics',
+                        style: AppTextStyles.labelMedium.copyWith(
+                          color: AppColors.primaryTeal,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      const Icon(Icons.arrow_forward_rounded, size: 14, color: AppColors.primaryTeal),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: AppDimensions.spacingMd),
-          if (pieData.isEmpty)
+          const SizedBox(height: 14),
+          if (entries.isEmpty || total <= 0)
             const Padding(
-              padding: EdgeInsets.symmetric(vertical: 48),
+              padding: EdgeInsets.symmetric(vertical: 28),
               child: Center(child: Text('No payment breakdown available.')),
             )
-          else
-            PieChartWidget(
-              data: pieData.map((final k, final v) => MapEntry(k.toUpperCase(), v)),
-              title: '',
-              height: 220,
+          else ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppDimensions.radiusFull),
+              child: SizedBox(
+                height: 12,
+                child: Row(
+                  children: [
+                    for (int i = 0; i < entries.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 3),
+                      Expanded(
+                        flex: entries[i].value,
+                        child: Container(
+                          color: segmentColors[i % segmentColors.length],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 16,
+              runSpacing: 10,
+              children: [
+                for (int i = 0; i < entries.length; i++)
+                  _PaymentMixLegendItem(
+                    color: segmentColors[i % segmentColors.length],
+                    label: entries[i].key.toUpperCase(),
+                    percent: (entries[i].value / total) * 100,
+                    amountText: CurrencyFormatter.formatPaiseCompact(entries[i].value),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -983,19 +1197,29 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
 
   Widget _buildPlaceholderLogo(final String name) {
     return Container(
-      width: 44,
-      height: 44,
+      width: 48,
+      height: 48,
       decoration: BoxDecoration(
         gradient: AppColors.primaryGradient,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFF23344D)),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: AppColors.primaryTealLight.withValues(alpha: 0.35),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primaryTeal.withValues(alpha: 0.16),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
       child: Center(
         child: Text(
           name.isNotEmpty ? name[0].toUpperCase() : 'V',
           style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
+            fontSize: 21,
+            fontWeight: FontWeight.w800,
             color: AppColors.primaryTealLight,
           ),
         ),
@@ -1505,6 +1729,11 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
     return double.tryParse(cleaned);
   }
 
+  String _shortWeekday(final int weekday) {
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return days[(weekday - 1).clamp(0, 6)];
+  }
+
   String _formatRelativeTime(final DateTime date) {
     final diff = DateTime.now().difference(date);
     if (diff.inDays > 0) return '${diff.inDays}d ago';
@@ -1545,6 +1774,58 @@ class _ReportMetaItem extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _PaymentMixLegendItem extends StatelessWidget {
+  final Color color;
+  final String label;
+  final double percent;
+  final String amountText;
+
+  const _PaymentMixLegendItem({
+    required this.color,
+    required this.label,
+    required this.percent,
+    required this.amountText,
+  });
+
+  @override
+  Widget build(final BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: AppTextStyles.labelMedium.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Text(
+          '${percent.toStringAsFixed(0)}% • $amountText',
+          style: AppTextStyles.bodySmall.copyWith(
+            color: theme.colorScheme.onSurface,
+            fontWeight: FontWeight.w700,
+            fontFeatures: AppTextStyles.tabularFeatures,
+          ),
+        ),
+      ],
     );
   }
 }
