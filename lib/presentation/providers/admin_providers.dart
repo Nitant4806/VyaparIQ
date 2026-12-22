@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -41,20 +42,84 @@ class AdminDashboardStateNotifier extends StateNotifier<AsyncValue<AdminDashboar
 
       List<DataImportModel> recentImports = [];
       List<AuditLogModel> recentActivity = [];
+      var failedImportsCount = 0;
       try {
         final client = Supabase.instance.client;
         final impRows = await client.from('data_imports').select().order('created_at', ascending: false).limit(10);
         recentImports = impRows.map((final r) => DataImportModel.fromJson(r)).toList();
+        final failedRes = await client
+            .from('data_imports')
+            .select('id')
+            .eq('status', 'failed')
+            .count(CountOption.exact);
+        failedImportsCount = failedRes.count;
         final logRows = await client.from('audit_logs').select().order('created_at', ascending: false).limit(10);
         recentActivity = logRows.map((final r) => AuditLogModel.fromJson(r)).toList();
-      } on Exception catch (_) {}
+      } on Exception catch (e) {
+        debugPrint('AdminDashboard metrics load warning: $e');
+        failedImportsCount = recentImports.where((final i) => i.isFailed).length;
+      }
 
       final activeCount = businesses.where((final b) => b.isActive).length;
       final inactiveCount = businesses.where((final b) => !b.isActive).length;
-      final failedImportsCount = recentImports.where((final i) => i.isFailed).length;
       final categoryBreakdown = <String, int>{};
       for (final b in businesses) {
         categoryBreakdown[b.category] = (categoryBreakdown[b.category] ?? 0) + 1;
+      }
+
+      // Compute MRR, churn rate, and 7-day data submission compliance
+      var mrrPaise = 0;
+      var churnRatePercent = 0.0;
+      var complianceRatePercent = 0.0;
+      try {
+        final client = Supabase.instance.client;
+        final subRows = await client
+            .from('subscriptions')
+            .select('business_id, price_paise, subscription_status, created_at')
+            .order('created_at', ascending: false);
+        final latestByBiz = <String, Map<String, dynamic>>{};
+        for (final row in subRows) {
+          final bid = row['business_id']?.toString();
+          if (bid != null && !latestByBiz.containsKey(bid)) {
+            latestByBiz[bid] = Map<String, dynamic>.from(row);
+          }
+        }
+        var churned = 0;
+        for (final sub in latestByBiz.values) {
+          final status = sub['subscription_status']?.toString() ?? '';
+          if (status == 'active') {
+            mrrPaise += (sub['price_paise'] as num?)?.toInt() ?? 0;
+          } else if (status == 'cancelled' || status == 'expired') {
+            churned++;
+          }
+        }
+        if (latestByBiz.isNotEmpty) {
+          churnRatePercent = (churned / latestByBiz.length) * 100;
+        }
+
+        if (activeCount > 0) {
+          final cutoff = DateTime.now()
+              .subtract(const Duration(days: 7))
+              .toIso8601String()
+              .split('T')
+              .first;
+          final sumRows = await client
+              .from('daily_summaries')
+              .select('business_id')
+              .gte('summary_date', cutoff);
+          final compliantBizIds = sumRows
+              .map((final r) => r['business_id']?.toString())
+              .whereType<String>()
+              .toSet();
+          final activeIds = businesses
+              .where((final b) => b.isActive)
+              .map((final b) => b.id)
+              .toSet();
+          final compliantCount = compliantBizIds.intersection(activeIds).length;
+          complianceRatePercent = (compliantCount / activeIds.length) * 100;
+        }
+      } on Exception catch (e) {
+        debugPrint('AdminDashboard SaaS metrics load warning: $e');
       }
 
       state = AsyncValue.data(AdminDashboardData(
@@ -64,6 +129,9 @@ class AdminDashboardStateNotifier extends StateNotifier<AsyncValue<AdminDashboar
         reportsPublished: publishedReports.length,
         pendingReports: pendingReports.length,
         failedImports: failedImportsCount,
+        mrrPaise: mrrPaise,
+        churnRatePercent: churnRatePercent,
+        complianceRatePercent: complianceRatePercent,
         categoryBreakdown: categoryBreakdown,
         recentBusinesses: businesses.take(5).toList(),
         recentImports: recentImports,
@@ -82,6 +150,9 @@ class AdminDashboardData {
   final int reportsPublished;
   final int pendingReports;
   final int failedImports;
+  final int mrrPaise;
+  final double churnRatePercent;
+  final double complianceRatePercent;
   final Map<String, int> categoryBreakdown;
   final List<BusinessModel> recentBusinesses;
   final List<DataImportModel> recentImports;
@@ -94,6 +165,9 @@ class AdminDashboardData {
     required this.reportsPublished,
     required this.pendingReports,
     this.failedImports = 0,
+    this.mrrPaise = 0,
+    this.churnRatePercent = 0.0,
+    this.complianceRatePercent = 0.0,
     this.categoryBreakdown = const {},
     required this.recentBusinesses,
     required this.recentImports,

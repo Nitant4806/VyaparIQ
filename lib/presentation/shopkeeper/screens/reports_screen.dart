@@ -7,6 +7,7 @@ import 'package:printing/printing.dart';
 
 import '../../../../core/constants/colors.dart';
 import '../../../../core/constants/dimensions.dart';
+import '../../../../core/l10n/app_localizations.dart';
 import '../../../../data/models/report_model.dart';
 import '../../../../presentation/providers/app_providers.dart';
 import '../../../../presentation/providers/shopkeeper_providers.dart';
@@ -50,7 +51,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Reports'),
+        title: Text(AppLocalizations.of(context).t('reports')),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => context.go('/shopkeeper/home'),

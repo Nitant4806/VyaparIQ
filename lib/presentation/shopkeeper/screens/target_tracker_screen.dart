@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/constants/colors.dart';
 import '../../../../core/constants/dimensions.dart';
+import '../../../../core/l10n/app_localizations.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../data/models/analytics_model.dart';
 import '../../../../presentation/providers/app_providers.dart';
@@ -36,11 +38,26 @@ class TargetTrackerScreen extends ConsumerStatefulWidget {
 
 class _TargetTrackerScreenState extends ConsumerState<TargetTrackerScreen> {
   TargetMetric _selectedMetric = TargetMetric.netSales;
+  String _periodType = 'daily'; // 'daily' | 'monthly'
   String _historyFilter = 'all'; // 'all', 'achieved', 'missed'
-  final Map<TargetMetric, double> _targets = {};
+  final Map<String, double> _targets = {};
   List<DailySummaryModel> _summaries = [];
   bool _isLoading = true;
+  bool _syncedFromCloud = false;
   String? _error;
+
+  String get _currentMonthKey {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}';
+  }
+
+  String _targetKey(final TargetMetric metric, [final String? periodType]) {
+    final pt = periodType ?? _periodType;
+    final pk = pt == 'monthly' ? _currentMonthKey : 'default';
+    return '${metric.key}::$pt::$pk';
+  }
+
+  double? _getTarget(final TargetMetric metric) => _targets[_targetKey(metric)];
 
   @override
   void initState() {
@@ -75,11 +92,37 @@ class _TargetTrackerScreenState extends ConsumerState<TargetTrackerScreen> {
 
     final prefs = await SharedPreferences.getInstance();
     for (final metric in TargetMetric.values) {
-      final saved = prefs.getDouble('target_${business!.id}_${metric.key}');
-      if (saved != null && saved > 0) {
-        _targets[metric] = saved;
+      final legacy = prefs.getDouble('target_${business!.id}_${metric.key}');
+      if (legacy != null && legacy > 0) {
+        _targets['${metric.key}::daily::default'] = legacy;
+      }
+      final monthly = prefs.getDouble('target_${business!.id}_${metric.key}_monthly_$_currentMonthKey');
+      if (monthly != null && monthly > 0) {
+        _targets['${metric.key}::monthly::$_currentMonthKey'] = monthly;
       }
     }
+
+    // Load cloud-synced targets from public.targets (fallback silently to cache in offline/tests)
+    var cloudOk = false;
+    try {
+      final rows = await Supabase.instance.client
+          .from('targets')
+          .select('metric_type, period_type, period_key, target_value')
+          .eq('business_id', business!.id);
+      for (final row in rows) {
+        final metricKey = row['metric_type']?.toString();
+        final pType = row['period_type']?.toString() ?? 'daily';
+        final pKey = row['period_key']?.toString() ?? 'default';
+        final val = (row['target_value'] as num?)?.toDouble();
+        if (metricKey != null && val != null && val > 0) {
+          _targets['$metricKey::$pType::$pKey'] = val;
+        }
+      }
+      cloudOk = true;
+    } catch (_) {
+      // Offline or uninitialized Supabase (e.g. widget tests)
+    }
+    _syncedFromCloud = cloudOk;
 
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
@@ -132,17 +175,18 @@ class _TargetTrackerScreenState extends ConsumerState<TargetTrackerScreen> {
     final business = ref.read(selectedBusinessProvider);
     if (business == null) return;
 
-    final current = _targets[_selectedMetric];
+    final current = _getTarget(_selectedMetric);
     final controller = TextEditingController(
       text: current != null ? current.toStringAsFixed(0) : '',
     );
+    final periodLabel = _periodType == 'monthly' ? 'Monthly Target' : 'Daily Target';
     String? err;
 
     await showDialog<void>(
       context: context,
       builder: (final dialogCtx) => StatefulBuilder(
         builder: (final ctx, final setDialogState) => AlertDialog(
-          title: Text('Set Target: ${_selectedMetric.label}'),
+          title: Text('Set $periodLabel: ${_selectedMetric.label}'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -151,8 +195,10 @@ class _TargetTrackerScreenState extends ConsumerState<TargetTrackerScreen> {
                 controller: controller,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(
-                  labelText: _selectedMetric.isCurrency ? 'Daily Target (₹)' : 'Daily Target Count',
-                  hintText: _selectedMetric.isCurrency ? 'e.g., 15000' : 'e.g., 50',
+                  labelText: _selectedMetric.isCurrency ? '$periodLabel (₹)' : '$periodLabel Count',
+                  hintText: _periodType == 'monthly'
+                      ? (_selectedMetric.isCurrency ? 'e.g., 450000' : 'e.g., 1500')
+                      : (_selectedMetric.isCurrency ? 'e.g., 15000' : 'e.g., 50'),
                 ),
               ),
               if (err != null) ...[
@@ -174,9 +220,48 @@ class _TargetTrackerScreenState extends ConsumerState<TargetTrackerScreen> {
                   return;
                 }
                 final prefs = await SharedPreferences.getInstance();
-                await prefs.setDouble('target_${business.id}_${_selectedMetric.key}', val);
+                final pKey = _periodType == 'monthly' ? _currentMonthKey : 'default';
+                if (_periodType == 'monthly') {
+                  await prefs.setDouble('target_${business.id}_${_selectedMetric.key}_monthly_$_currentMonthKey', val);
+                } else {
+                  await prefs.setDouble('target_${business.id}_${_selectedMetric.key}', val);
+                }
+
+                // Persist to Supabase public.targets (synced across devices).
+                // Uses lookup + update/insert because idx_targets_unique_scope includes COALESCE(branch_id, ...).
+                try {
+                  final client = Supabase.instance.client;
+                  final existing = await client
+                      .from('targets')
+                      .select('id')
+                      .eq('business_id', business.id)
+                      .isFilter('branch_id', null)
+                      .eq('metric_type', _selectedMetric.key)
+                      .eq('period_type', _periodType)
+                      .eq('period_key', pKey)
+                      .maybeSingle();
+                  if (existing != null) {
+                    await client.from('targets').update({
+                      'target_value': val,
+                      'updated_by': client.auth.currentUser?.id,
+                    }).eq('id', existing['id'] as String);
+                  } else {
+                    await client.from('targets').insert({
+                      'business_id': business.id,
+                      'metric_type': _selectedMetric.key,
+                      'period_type': _periodType,
+                      'period_key': pKey,
+                      'target_value': val,
+                      'updated_by': client.auth.currentUser?.id,
+                    });
+                  }
+                  _syncedFromCloud = true;
+                } catch (_) {
+                  // Cached locally; will sync once Supabase/network is available
+                }
+
                 if (mounted) {
-                  setState(() => _targets[_selectedMetric] = val);
+                  setState(() => _targets[_targetKey(_selectedMetric)] = val);
                 }
                 if (dialogCtx.mounted) Navigator.pop(dialogCtx);
               },
@@ -263,8 +348,22 @@ class _TargetTrackerScreenState extends ConsumerState<TargetTrackerScreen> {
 
   @override
   Widget build(final BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final target = _targets[_selectedMetric];
+    final target = _getTarget(_selectedMetric);
+    final now = DateTime.now();
+    final monthSummaries = _summaries
+        .where((final d) => d.summaryDate.year == now.year && d.summaryDate.month == now.month)
+        .toList();
+    final mtdActual = monthSummaries.fold<double>(
+      0,
+      (final sum, final d) => sum + _actualValue(d, _selectedMetric),
+    );
+    final latestActual = _summaries.isNotEmpty ? _actualValue(_summaries.last, _selectedMetric) : 0.0;
+    final progressActual = _periodType == 'monthly' ? mtdActual : latestActual;
+    final progressRatio = (target != null && target > 0) ? (progressActual / target).clamp(0.0, 1.0) : 0.0;
+    final progressPct = (target != null && target > 0) ? (progressActual / target * 100) : 0.0;
+
     final achievedCount = target == null
         ? 0
         : _summaries.where((final d) => _actualValue(d, _selectedMetric) >= target).length;
@@ -275,12 +374,20 @@ class _TargetTrackerScreenState extends ConsumerState<TargetTrackerScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Target & Goal Tracker'),
+        title: Text(l10n.t('target_tracker')),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => context.go('/shopkeeper/home'),
         ),
         actions: [
+          if (_syncedFromCloud)
+            const Padding(
+              padding: EdgeInsets.only(right: 4),
+              child: Tooltip(
+                message: 'Synced to cloud',
+                child: Icon(Icons.cloud_done_outlined, size: 18, color: AppColors.success),
+              ),
+            ),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _loadData,
@@ -299,14 +406,28 @@ class _TargetTrackerScreenState extends ConsumerState<TargetTrackerScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // Step 1: Select what to target
+                          // Step 1: Select period & metric
                           VyaparSurface(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const VyaparSectionHeader(
-                                  kicker: 'Step 1 • Choose Metric',
-                                  title: 'What Do You Want to Target?',
+                                Row(
+                                  children: [
+                                    const Expanded(
+                                      child: VyaparSectionHeader(
+                                        kicker: 'Step 1 • Choose Metric',
+                                        title: 'What Do You Want to Target?',
+                                      ),
+                                    ),
+                                    SegmentedButton<String>(
+                                      segments: [
+                                        ButtonSegment(value: 'daily', label: Text(l10n.t('daily_mode'))),
+                                        ButtonSegment(value: 'monthly', label: Text(l10n.t('monthly_mode'))),
+                                      ],
+                                      selected: {_periodType},
+                                      onSelectionChanged: (final s) => setState(() => _periodType = s.first),
+                                    ),
+                                  ],
                                 ),
                                 const SizedBox(height: 12),
                                 Wrap(
@@ -314,7 +435,7 @@ class _TargetTrackerScreenState extends ConsumerState<TargetTrackerScreen> {
                                   runSpacing: 8,
                                   children: TargetMetric.values.map((final metric) {
                                     final selected = _selectedMetric == metric;
-                                    final hasTarget = _targets.containsKey(metric);
+                                    final hasTarget = _getTarget(metric) != null;
                                     return ChoiceChip(
                                       label: Text(
                                         hasTarget ? '${metric.label} ✓' : metric.label,
@@ -330,8 +451,8 @@ class _TargetTrackerScreenState extends ConsumerState<TargetTrackerScreen> {
                                     Expanded(
                                       child: Text(
                                         target != null
-                                            ? 'Current Target: ${_formatMetricValue(target, _selectedMetric)} / day'
-                                            : 'No target set yet for ${_selectedMetric.label}',
+                                            ? 'Current Target: ${_formatMetricValue(target, _selectedMetric)} / ${_periodType == 'monthly' ? 'month' : 'day'}'
+                                            : 'No ${_periodType} target set yet for ${_selectedMetric.label}',
                                         style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
                                       ),
                                     ),
@@ -342,6 +463,44 @@ class _TargetTrackerScreenState extends ConsumerState<TargetTrackerScreen> {
                                     ),
                                   ],
                                 ),
+                                if (target != null) ...[
+                                  const SizedBox(height: 14),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        _periodType == 'monthly'
+                                            ? 'Month-to-Date Progress (${_currentMonthKey})'
+                                            : 'Latest Day Progress',
+                                        style: theme.textTheme.bodySmall,
+                                      ),
+                                      Text(
+                                        '${progressPct.toStringAsFixed(0)}%',
+                                        style: theme.textTheme.labelLarge?.copyWith(
+                                          color: progressPct >= 100 ? AppColors.success : AppColors.primaryTeal,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: LinearProgressIndicator(
+                                      value: progressRatio,
+                                      minHeight: 10,
+                                      backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        progressPct >= 100 ? AppColors.success : AppColors.primaryTeal,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '${_formatMetricValue(progressActual, _selectedMetric)} / ${_formatMetricValue(target, _selectedMetric)}',
+                                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                                  ),
+                                ],
                               ],
                             ),
                           ),

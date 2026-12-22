@@ -22,12 +22,15 @@ void main() {
   group('IndustryConfig', () {
     test('maps business categories to category-specific labels', () {
       final restaurant = IndustryConfig.forCategory('restaurant');
+      final cafe = IndustryConfig.forCategory('cafe');
       final salon = IndustryConfig.forCategory('salon');
       final gym = IndustryConfig.forCategory('gym');
       final retail = IndustryConfig.forCategory('retail');
       final fallback = IndustryConfig.forCategory('other');
 
       expect(restaurant.itemPluralLabel, 'Menu Items');
+      expect(cafe.itemPluralLabel, 'Menu Items');
+      expect(cafe.unitLabel, 'items');
       expect(salon.itemPluralLabel, 'Services');
       expect(gym.itemPluralLabel, 'Memberships');
       expect(retail.itemPluralLabel, 'Products');

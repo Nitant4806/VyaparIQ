@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -35,26 +36,29 @@ class _BusinessManagementScreenState extends ConsumerState<BusinessManagementScr
     final businessesState = ref.watch(businessManagementProvider);
 
     return Scaffold(
-      body: Column(
-        children: [
-          // Header & Search
-          _buildHeader(context, businessesState.valueOrNull ?? []),
-          
-          // Filter Tabs
-          _buildFilterTabs(),
-          
-          // Business List
-          Expanded(
-            child: businessesState.when(
-              data: (final businesses) => _buildBusinessList(context, businesses),
-              loading: _buildLoadingState,
-              error: (final error, final stack) => ErrorBanner(
-                message: 'Failed to load businesses: $error',
-                onRetry: () => ref.read(businessManagementProvider.notifier).loadBusinesses(),
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            // Header & Search
+            _buildHeader(context, businessesState.valueOrNull ?? []),
+            
+            // Filter Tabs
+            _buildFilterTabs(),
+            
+            // Business List
+            Expanded(
+              child: businessesState.when(
+                data: (final businesses) => _buildBusinessList(context, businesses),
+                loading: _buildLoadingState,
+                error: (final error, final stack) => ErrorBanner(
+                  message: 'Failed to load businesses: $error',
+                  onRetry: () => ref.read(businessManagementProvider.notifier).loadBusinesses(),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => context.go('/admin/businesses/create'),
@@ -79,24 +83,28 @@ class _BusinessManagementScreenState extends ConsumerState<BusinessManagementScr
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Business Management',
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Business Management',
+                      style: (MediaQuery.sizeOf(context).width < 400
+                              ? theme.textTheme.headlineSmall
+                              : theme.textTheme.headlineMedium)
+                          ?.copyWith(fontWeight: FontWeight.bold),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                  Text(
-                    'Manage all registered businesses',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+                    Text(
+                      'Manage all registered businesses',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),
@@ -281,6 +289,15 @@ class _BusinessManagementScreenState extends ConsumerState<BusinessManagementScr
                 context.go('/admin/businesses/${business.id}/audit-logs');
               },
             ),
+            ListTile(
+              leading: const Icon(Icons.mark_chat_unread_outlined),
+              title: const Text('Copy Upload Reminder (WhatsApp / Email)'),
+              subtitle: const Text('Consent-based client reminder template'),
+              onTap: () {
+                Navigator.pop(context);
+                _showUploadInviteDialog(business);
+              },
+            ),
             const Divider(),
             if (business.isActive)
               ListTile(
@@ -315,6 +332,41 @@ class _BusinessManagementScreenState extends ConsumerState<BusinessManagementScr
     );
   }
 
+  void _showUploadInviteDialog(final BusinessModel business) {
+    final msg =
+        'Namaste ${business.ownerName ?? business.businessName}!\n'
+        'This is your VyaparIQ reminder to share this week’s billing CSV/Excel file so your dashboard and monthly insights stay accurate.\n'
+        'Reply STOP anytime to pause reminders. (Shared only with your consent for VyaparIQ analytics.)';
+    showDialog<void>(
+      context: context,
+      builder: (final dialogCtx) => AlertDialog(
+        title: const Text('Upload Reminder Invite'),
+        content: SelectableText(msg),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text('Close'),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: msg));
+              if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Reminder copied — send via WhatsApp or Email.'),
+                  ),
+                );
+              }
+            },
+            icon: const Icon(Icons.copy, size: 16),
+            label: const Text('Copy Message'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showEditDialog(final BuildContext context, final BusinessModel business) {
     final nameController = TextEditingController(text: business.businessName);
     final categoryController = TextEditingController(text: business.category);
@@ -337,13 +389,15 @@ class _BusinessManagementScreenState extends ConsumerState<BusinessManagementScr
               DropdownButtonFormField<String>(
                 initialValue: categoryController.text,
                 decoration: const InputDecoration(labelText: 'Category'),
-                items: const [
-                  DropdownMenuItem(value: 'restaurant', child: Text('Restaurant')),
-                  DropdownMenuItem(value: 'salon', child: Text('Salon')),
-                  DropdownMenuItem(value: 'spa', child: Text('Spa')),
-                  DropdownMenuItem(value: 'gym', child: Text('Gym')),
-                  DropdownMenuItem(value: 'retail', child: Text('Retail')),
-                  DropdownMenuItem(value: 'other', child: Text('Other')),
+                items: [
+                  const DropdownMenuItem(value: 'restaurant', child: Text('Restaurant')),
+                  const DropdownMenuItem(value: 'cafe', child: Text('Café')),
+                  const DropdownMenuItem(value: 'salon', child: Text('Salon')),
+                  if (!const {'restaurant', 'cafe', 'salon'}.contains(business.category.toLowerCase()))
+                    DropdownMenuItem(
+                      value: business.category,
+                      child: Text('${business.category.toUpperCase()} (Legacy)'),
+                    ),
                 ],
                 onChanged: (final value) => categoryController.text = value ?? '',
               ),

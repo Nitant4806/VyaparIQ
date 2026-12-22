@@ -14,6 +14,7 @@ import '../../../../core/utils/currency_formatter.dart';
 import '../../../../data/models/analytics_model.dart';
 import '../../../../data/models/business_model.dart';
 import '../../../../data/models/report_model.dart';
+import '../../../../data/services/offline_sync_service.dart';
 import '../../../../presentation/providers/app_providers.dart';
 import '../../../../presentation/providers/shopkeeper_providers.dart';
 import '../../../../presentation/shared/widgets/chart_widgets.dart';
@@ -35,6 +36,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
   List<Map<String, dynamic>> _dailyNotes = [];
   String? _businessLookupError;
   _HeroPeriodMode _heroMode = _HeroPeriodMode.monthToDate;
+  int _pendingOfflineCount = 0;
 
   @override
   void initState() {
@@ -64,8 +66,31 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
       }
     }
     if (business != null && mounted) {
+      await _syncOfflineQueueIfOnline(business!.id);
       await ref.read(shopkeeperDashboardProvider.notifier).loadDashboardData(business!.id);
       await _loadDailyNotes(business!.id);
+    }
+  }
+
+  Future<void> _syncOfflineQueueIfOnline(final String businessId) async {
+    final isOnline = ref.read(connectivityProvider).valueOrNull ?? true;
+    final pending = await OfflineSyncService.getPendingCount(businessId);
+    if (isOnline && pending > 0) {
+      final synced = await OfflineSyncService.flushQueue(businessId);
+      final left = await OfflineSyncService.getPendingCount(businessId);
+      if (mounted) {
+        setState(() => _pendingOfflineCount = left);
+        if (synced > 0) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Synced $synced queued offline day(s).'),
+              backgroundColor: AppColors.success,
+            ),
+          );
+        }
+      }
+    } else if (mounted) {
+      setState(() => _pendingOfflineCount = pending);
     }
   }
 
@@ -137,6 +162,134 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
         ),
       ),
     );
+  }
+
+  List<Widget> _buildStatusBanners(
+    final BuildContext context,
+    final BusinessModel? business,
+    final DashboardDataModel data,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    final isOnline = ref.watch(connectivityProvider).valueOrNull ?? true;
+    final banners = <Widget>[];
+
+    // 1. Offline / pending queue banner
+    if (!isOnline || _pendingOfflineCount > 0) {
+      banners.add(
+        Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppColors.warning.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.warning.withValues(alpha: 0.35)),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                isOnline ? Icons.cloud_upload_outlined : Icons.wifi_off_rounded,
+                color: AppColors.warning,
+                size: 18,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  !isOnline
+                      ? l10n.t('offline_banner')
+                      : '$_pendingOfflineCount offline update(s) ready to sync',
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+              if (isOnline && business != null && _pendingOfflineCount > 0)
+                TextButton(
+                  onPressed: () async {
+                    await _syncOfflineQueueIfOnline(business.id);
+                    await ref.read(shopkeeperDashboardProvider.notifier).refreshDashboard(business.id);
+                  },
+                  child: Text(l10n.t('sync_now')),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // 2. Missing yesterday data alert (only once business has started uploading data)
+    if (data.recentDays.isNotEmpty) {
+      final now = DateTime.now();
+      final yesterday = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 1));
+      final hasYesterday = data.recentDays.any(
+        (final d) =>
+            d.summaryDate.year == yesterday.year &&
+            d.summaryDate.month == yesterday.month &&
+            d.summaryDate.day == yesterday.day &&
+            d.totalOrders > 0,
+      );
+      if (!hasYesterday) {
+        banners.add(
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.info.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.info.withValues(alpha: 0.30)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.event_note_outlined, color: AppColors.info, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l10n.t('missing_yesterday'),
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+                  ),
+                ),
+                if (business != null)
+                  TextButton(
+                    onPressed: () => _showUploadDailyFileDialog(business.id),
+                    child: Text(l10n.t('upload')),
+                  ),
+              ],
+            ),
+          ),
+        );
+      }
+    }
+
+    // 3. Neutral revenue anomaly alert (drop >= 10% vs previous equal period)
+    final growth = data.monthlyAnalytics.revenueGrowthPercent;
+    if (data.previousMonthAnalytics.netSalesPaise > 0 && growth <= -10.0) {
+      banners.add(
+        Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppColors.danger.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.danger.withValues(alpha: 0.30)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.trending_down_rounded, color: AppColors.danger, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Net revenue is down ${growth.abs().toStringAsFixed(1)}% vs the previous period. Check Insights & Daily Notes for context.',
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+                ),
+              ),
+              TextButton(
+                onPressed: () => context.go('/shopkeeper/insights'),
+                child: Text(l10n.t('insights')),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return banners;
   }
 
   Widget _buildLoadingState() {
@@ -224,6 +377,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                 children: [
                   _buildHeader(context, business, data),
                   const SizedBox(height: AppDimensions.spacingMd),
+                  ..._buildStatusBanners(context, business, data),
                   _buildHeroSummary(context, business, data),
                   const SizedBox(height: 12),
 
@@ -438,7 +592,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      'Upload',
+                      AppLocalizations.of(context).t('upload'),
                       style: AppTextStyles.labelMedium.copyWith(
                         fontWeight: FontWeight.w600,
                         color: theme.colorScheme.onSurface,
@@ -479,8 +633,9 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
             100)
         : null;
 
+    final l10n = AppLocalizations.of(context);
     return VyaparHeroCard(
-      kicker: isMonth ? 'NET REVENUE (MTD)' : 'NET REVENUE (TODAY)',
+      kicker: isMonth ? l10n.t('net_revenue_mtd') : l10n.t('net_revenue_today'),
       primaryValue: primaryAmount,
       subtitle: isMonth
           ? '${monthly.totalOrders} verified orders'
@@ -497,21 +652,21 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
       ),
       breakdownItems: [
         (
-          label: 'Gross Sales',
+          label: l10n.t('gross_sales'),
           value: CurrencyFormatter.formatPaise(
             isMonth ? monthly.grossSalesPaise : today.totalSalesPaise,
             showDecimals: false,
           ),
         ),
         (
-          label: 'Discounts',
+          label: l10n.t('discounts'),
           value: CurrencyFormatter.formatPaise(
             isMonth ? monthly.totalDiscountsPaise : today.totalDiscountsPaise,
             showDecimals: false,
           ),
         ),
         (
-          label: 'Avg Order',
+          label: l10n.t('avg_order'),
           value: CurrencyFormatter.formatPaise(
             isMonth ? monthly.averageOrderValuePaise : today.averageOrderValuePaise,
             showDecimals: false,
@@ -562,17 +717,18 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
       );
     }
 
+    final l10n = AppLocalizations.of(context);
     return Row(
       children: [
         buildMiniTile(
-          "Today's Sales",
+          l10n.t('todays_sales'),
           CurrencyFormatter.formatPaise(today.netSalesPaise, showDecimals: false),
         ),
         const SizedBox(width: 10),
-        buildMiniTile("Today's Orders", today.totalOrders.toString()),
+        buildMiniTile(l10n.t('todays_orders'), today.totalOrders.toString()),
         const SizedBox(width: 10),
         buildMiniTile(
-          "Today's AOV",
+          l10n.t('todays_aov'),
           CurrencyFormatter.formatPaise(today.averageOrderValuePaise, showDecimals: false),
         ),
       ],
@@ -584,24 +740,25 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
     final BusinessModel? business,
     final DashboardDataModel data,
   ) {
+    final l10n = AppLocalizations.of(context);
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
           VyaparActionButton(
-            label: 'Target Graph',
+            label: l10n.t('target_graph'),
             icon: Icons.track_changes_rounded,
             onPressed: () => context.go('/shopkeeper/targets'),
           ),
           const SizedBox(width: AppDimensions.spacingSm),
           VyaparActionButton(
-            label: 'Daily Analysis',
+            label: l10n.t('daily_analysis'),
             icon: Icons.insights_rounded,
             onPressed: () => context.go('/shopkeeper/daily-analytics'),
           ),
           const SizedBox(width: AppDimensions.spacingSm),
           VyaparActionButton(
-            label: 'Business Journey',
+            label: l10n.t('business_journey'),
             icon: Icons.timeline_rounded,
             onPressed: () => context.go('/shopkeeper/business-journey'),
           ),
@@ -784,7 +941,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Revenue Trend',
+                      AppLocalizations.of(context).t('revenue_trend'),
                       style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                     ),
                     Text(
@@ -876,7 +1033,9 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
             children: [
               Expanded(
                 child: Text(
-                  paymentData.isNotEmpty ? 'Payment Mix' : 'Daily Mix (${today.summaryDate.day}/${today.summaryDate.month})',
+                  paymentData.isNotEmpty
+                      ? AppLocalizations.of(context).t('payment_mix')
+                      : 'Daily Mix (${today.summaryDate.day}/${today.summaryDate.month})',
                   style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
@@ -954,9 +1113,9 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const VyaparSectionHeader(
+          VyaparSectionHeader(
             kicker: 'Weekly Rhythm',
-            title: 'Revenue by Weekday',
+            title: AppLocalizations.of(context).t('revenue_by_weekday'),
             subtitle: 'Identify peak trading days vs slow days',
           ),
           const SizedBox(height: AppDimensions.spacingMd),
@@ -981,9 +1140,9 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const VyaparSectionHeader(
+          VyaparSectionHeader(
             kicker: 'Automated Observations',
-            title: 'Business Highlights',
+            title: AppLocalizations.of(context).t('business_highlights'),
             subtitle: 'Verified signals from your uploaded dataset',
           ),
           const SizedBox(height: AppDimensions.spacingMd),
@@ -1362,14 +1521,16 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                 if (userId == null) return;
                 final formatted =
                     '[Data Update Request] ${details.isEmpty ? 'Please import latest billing data.' : details}';
+                final noteDate = selectedDate.toIso8601String().split('T').first;
                 try {
                   await Supabase.instance.client.from('daily_notes').upsert({
                     'business_id': businessId,
                     'user_id': userId,
-                    'note_date': selectedDate.toIso8601String().split('T').first,
+                    'note_date': noteDate,
+                    'note_type': 'update_request',
                     'comment': formatted,
                     'updated_at': DateTime.now().toIso8601String(),
-                  }, onConflict: 'business_id,note_date');
+                  }, onConflict: 'business_id,note_date,note_type');
                   if (dialogContext.mounted) Navigator.pop(dialogContext);
                   await _loadDailyNotes(businessId);
                   if (mounted) {
@@ -1443,14 +1604,16 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                 if (text.isEmpty) return;
                 final userId = Supabase.instance.client.auth.currentUser?.id;
                 if (userId == null) return;
+                final noteDate = selectedDate.toIso8601String().split('T').first;
                 try {
                   await Supabase.instance.client.from('daily_notes').upsert({
                     'business_id': businessId,
                     'user_id': userId,
-                    'note_date': selectedDate.toIso8601String().split('T').first,
+                    'note_date': noteDate,
+                    'note_type': 'owner_comment',
                     'comment': text,
                     'updated_at': DateTime.now().toIso8601String(),
-                  }, onConflict: 'business_id,note_date');
+                  }, onConflict: 'business_id,note_date,note_type');
                   if (dialogContext.mounted) Navigator.pop(dialogContext);
                   await _loadDailyNotes(businessId);
                   if (mounted) {
@@ -1615,7 +1778,10 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                           throw Exception('No valid rows found (supports YYYY-MM-DD or DD/MM/YYYY dates and numeric sales).');
                         }
 
+                        final isOnline = ref.read(connectivityProvider).valueOrNull ?? true;
                         final client = Supabase.instance.client;
+                        var queuedOffline = 0;
+
                         for (final entry in dailyAgg.entries) {
                           final dateStr = entry.key;
                           final m = entry.value;
@@ -1625,43 +1791,51 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                           final refundPaise = m['refund']!;
                           final cust = m['cust']! >= 0 ? m['cust'] : null;
 
-                          try {
-                            await client.rpc(
-                              'shopkeeper_upsert_daily_summary_rpc',
-                              params: {
-                                'p_business_id': businessId,
-                                'p_summary_date': dateStr,
-                                'p_total_sales_paise': grossPaise,
-                                'p_total_orders': orders,
-                                'p_total_discounts_paise': discPaise,
-                                'p_total_refunds_paise': refundPaise,
-                                'p_total_customers': cust,
-                              },
-                            );
-                          } on PostgrestException catch (_) {
-                            await client.from('daily_summaries').upsert({
+                          if (!isOnline) {
+                            await OfflineSyncService.enqueueDailySummary({
                               'business_id': businessId,
-                              'summary_date': dateStr,
-                              'total_sales_paise': grossPaise,
-                              'total_orders': orders,
-                              'total_discounts_paise': discPaise,
-                              'total_refunds_paise': refundPaise,
-                              'net_sales_paise': grossPaise - discPaise - refundPaise,
-                              if (cust != null) 'total_customers': cust,
-                              'data_completeness': 'complete',
-                              'calculated_at': DateTime.now().toIso8601String(),
-                            }, onConflict: 'business_id,summary_date');
+                              'p_summary_date': dateStr,
+                              'p_total_sales_paise': grossPaise,
+                              'p_total_orders': orders,
+                              'p_total_discounts_paise': discPaise,
+                              'p_total_refunds_paise': refundPaise,
+                              'p_total_customers': cust,
+                            });
+                            queuedOffline++;
+                            continue;
                           }
+
+                          await client.rpc(
+                            'shopkeeper_upsert_daily_summary_rpc',
+                            params: {
+                              'p_business_id': businessId,
+                              'p_summary_date': dateStr,
+                              'p_total_sales_paise': grossPaise,
+                              'p_total_orders': orders,
+                              'p_total_discounts_paise': discPaise,
+                              'p_total_refunds_paise': refundPaise,
+                              'p_total_customers': cust,
+                            },
+                          );
                         }
 
                         final imported = dailyAgg.length;
-                        await ref.read(shopkeeperDashboardProvider.notifier).refreshDashboard(businessId);
+                        if (queuedOffline > 0) {
+                          final pending = await OfflineSyncService.getPendingCount(businessId);
+                          if (mounted) setState(() => _pendingOfflineCount = pending);
+                        } else {
+                          await ref.read(shopkeeperDashboardProvider.notifier).refreshDashboard(businessId);
+                        }
                         if (dialogCtx.mounted) Navigator.pop(dialogCtx);
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text('Uploaded $imported day(s) & updated all dashboard graphs!'),
-                              backgroundColor: AppColors.success,
+                              content: Text(
+                                queuedOffline > 0
+                                    ? 'Saved $queuedOffline day(s) offline — will sync when reconnected.'
+                                    : 'Uploaded $imported day(s) & updated all dashboard graphs!',
+                              ),
+                              backgroundColor: queuedOffline > 0 ? AppColors.warning : AppColors.success,
                             ),
                           );
                         }

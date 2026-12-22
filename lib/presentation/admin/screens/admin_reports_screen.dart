@@ -337,10 +337,17 @@ class _AdminReportsScreenState extends ConsumerState<AdminReportsScreen> {
     var periodStart = DateTime(now.year, now.month - 1);
     var periodEnd = DateTime(now.year, now.month, 0);
     var reportType = 'monthly';
+    var industryTemplate = 'restaurant';
     final nameController = TextEditingController(
       text: 'Business Performance — ${_monthYear(periodStart)}',
     );
     var isCreating = false;
+
+    const templateFocus = {
+      'restaurant': 'Template focus: Menu engineering (stars vs slow-movers), food cost %, channel profitability (dine-in vs delivery), lunch vs dinner rush.',
+      'cafe': 'Template focus: Beverage vs food margin, cup-size/add-on mix, repeat QR scans, happy-hour & combo lift.',
+      'salon': 'Template focus: Appointment utilization, stylist revenue/hour, no-show rate, retail product attach rate, client retention.',
+    };
 
     await showDialog<void>(
       context: context,
@@ -369,6 +376,19 @@ class _AdminReportsScreenState extends ConsumerState<AdminReportsScreen> {
                   ],
                   onChanged: (final v) {
                     if (v != null) setDialogState(() => reportType = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: industryTemplate,
+                  decoration: const InputDecoration(labelText: 'Industry Template'),
+                  items: const [
+                    DropdownMenuItem(value: 'restaurant', child: Text('Restaurant Template')),
+                    DropdownMenuItem(value: 'cafe', child: Text('Café Template')),
+                    DropdownMenuItem(value: 'salon', child: Text('Salon Template')),
+                  ],
+                  onChanged: (final v) {
+                    if (v != null) setDialogState(() => industryTemplate = v);
                   },
                 ),
                 const SizedBox(height: 12),
@@ -465,13 +485,13 @@ class _AdminReportsScreenState extends ConsumerState<AdminReportsScreen> {
 
                       final content = ReportContentModel(
                         executiveSummary: sales != null && sales.totalOrders > 0
-                            ? 'Recorded ${sales.totalOrders} orders generating ${CurrencyFormatter.formatPaise(sales.netSalesPaise, showDecimals: false)} in net sales (AOV ${CurrencyFormatter.formatPaise(sales.averageOrderValuePaise)}).'
-                            : 'No transaction records found for the selected period.',
+                            ? 'Recorded ${sales.totalOrders} orders generating ${CurrencyFormatter.formatPaise(sales.netSalesPaise, showDecimals: false)} in net sales (AOV ${CurrencyFormatter.formatPaise(sales.averageOrderValuePaise)}). ${templateFocus[industryTemplate] ?? ''}'
+                            : 'No transaction records found for the selected period. ${templateFocus[industryTemplate] ?? ''}',
                         kpis: kpis,
                         charts: charts,
                         insights: const [],
                         recommendations: const [],
-                        methodology: 'Calculated deterministically in integer paise from validated sales_transactions.',
+                        methodology: 'Calculated deterministically in integer paise from validated sales_transactions ($industryTemplate template).',
                         dataLimitations: sales == null || sales.totalOrders == 0
                             ? 'Insufficient source records for this period.'
                             : 'Profitability metrics require product unit costs and expense entries.',

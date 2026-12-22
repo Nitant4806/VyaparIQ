@@ -64,9 +64,10 @@ class VyaparIQApp extends ConsumerWidget {
       locale: locale,
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
+        AppLocalizations.delegate,
+        FallbackMaterialLocalizationsDelegate(),
         GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
+        FallbackCupertinoLocalizationsDelegate(),
       ],
       routerConfig: router,
       builder: (context, child) {

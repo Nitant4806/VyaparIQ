@@ -23,6 +23,7 @@ class AuditLogsScreen extends ConsumerStatefulWidget {
 
 class _AuditLogsScreenState extends ConsumerState<AuditLogsScreen> {
   String _selectedAction = 'all';
+  String _selectedWindow = 'all'; // 'all', 'today', '7d', '30d'
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
 
@@ -100,33 +101,64 @@ class _AuditLogsScreenState extends ConsumerState<AuditLogsScreen> {
       'archive',
       'login',
       'permission_change',
+      'daily_summary_upsert',
+      'business_created',
     ];
 
-    return Container(
-      height: 50,
-      padding: const EdgeInsets.symmetric(horizontal: AppDimensions.spacingMd),
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: actions.length,
-        separatorBuilder: (final _, final __) => const SizedBox(width: 8),
-        itemBuilder: (final context, final index) {
-          final action = actions[index];
-          final isSelected = _selectedAction == action;
-          
-          return FilterChip(
-            label: Text(action.replaceAll('_', ' ').capitalize),
-            selected: isSelected,
-            onSelected: (final _) => setState(() => _selectedAction = action),
-            backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-            selectedColor: Theme.of(context).colorScheme.primaryContainer,
-            labelStyle: TextStyle(
-              color: isSelected
-                  ? Theme.of(context).colorScheme.onPrimaryContainer
-                  : Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          );
-        },
-      ),
+    final windows = const [
+      ('all', 'All Time'),
+      ('today', 'Today'),
+      ('7d', 'Last 7d'),
+      ('30d', 'Last 30d'),
+    ];
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          height: 46,
+          padding: const EdgeInsets.symmetric(horizontal: AppDimensions.spacingMd),
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: actions.length,
+            separatorBuilder: (final _, final __) => const SizedBox(width: 8),
+            itemBuilder: (final context, final index) {
+              final action = actions[index];
+              final isSelected = _selectedAction == action;
+
+              return FilterChip(
+                label: Text(action.replaceAll('_', ' ').capitalize),
+                selected: isSelected,
+                onSelected: (final _) => setState(() => _selectedAction = action),
+                backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+                selectedColor: Theme.of(context).colorScheme.primaryContainer,
+                labelStyle: TextStyle(
+                  color: isSelected
+                      ? Theme.of(context).colorScheme.onPrimaryContainer
+                      : Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              );
+            },
+          ),
+        ),
+        Container(
+          height: 42,
+          padding: const EdgeInsets.symmetric(horizontal: AppDimensions.spacingMd),
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: windows.length,
+            separatorBuilder: (final _, final __) => const SizedBox(width: 8),
+            itemBuilder: (final context, final index) {
+              final (val, label) = windows[index];
+              return ChoiceChip(
+                label: Text(label),
+                selected: _selectedWindow == val,
+                onSelected: (final _) => setState(() => _selectedWindow = val),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 
@@ -186,6 +218,16 @@ class _AuditLogsScreenState extends ConsumerState<AuditLogsScreen> {
     if (_selectedAction != 'all') {
       filtered = filtered.where((final log) => log.action.toLowerCase() == _selectedAction.toLowerCase()).toList();
     }
+
+    if (_selectedWindow != 'all') {
+      final now = DateTime.now();
+      final cutoff = _selectedWindow == 'today'
+          ? DateTime(now.year, now.month, now.day)
+          : _selectedWindow == '7d'
+              ? now.subtract(const Duration(days: 7))
+              : now.subtract(const Duration(days: 30));
+      filtered = filtered.where((final log) => !log.createdAt.isBefore(cutoff)).toList();
+    }
     
     if (_searchQuery.isNotEmpty) {
       final query = _searchQuery.toLowerCase();
@@ -199,7 +241,7 @@ class _AuditLogsScreenState extends ConsumerState<AuditLogsScreen> {
     }
 
     if (filtered.isEmpty) {
-      final hasFilter = _selectedAction != 'all' || _searchQuery.isNotEmpty;
+      final hasFilter = _selectedAction != 'all' || _selectedWindow != 'all' || _searchQuery.isNotEmpty;
       return EmptyState(
         title: hasFilter ? 'No Matching Logs' : 'No Audit Logs',
         message: hasFilter
@@ -211,6 +253,7 @@ class _AuditLogsScreenState extends ConsumerState<AuditLogsScreen> {
                   _searchController.clear();
                   setState(() {
                     _selectedAction = 'all';
+                    _selectedWindow = 'all';
                     _searchQuery = '';
                   });
                 },

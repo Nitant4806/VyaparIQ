@@ -84,7 +84,7 @@ class AuthRepositoryImpl implements AuthRepository {
   Future<Result<void>> verifyOtp(final String phone, final String otp) async {
     return runCatching(() async {
       final normalizedPhone = _normalizeIndianPhone(phone);
-      final response = await (_client.auth as dynamic).verifyOtp(
+      final response = await _client.auth.verifyOTP(
         phone: normalizedPhone,
         token: otp.trim(),
         type: OtpType.sms,
@@ -93,7 +93,7 @@ class AuthRepositoryImpl implements AuthRepository {
       if (response.user == null) {
         throw const InvalidCredentialsException();
       }
-      await _getUserData(response.user!.id as String);
+      await _getUserData(response.user!.id);
     });
   }
   

@@ -147,8 +147,10 @@ class ImportServiceImpl implements ImportService {
         query = query.limit(limit) as dynamic;
       }
 
-      final response = await query;
-      return response.map(_mapImportJson).toList();
+      final response = await query as List<dynamic>;
+      return response
+          .map((final row) => _mapImportJson(Map<String, dynamic>.from(row as Map)))
+          .toList();
     });
   }
 
@@ -156,10 +158,10 @@ class ImportServiceImpl implements ImportService {
     return DataImportModel(
       id: row['id'] as String,
       businessId: row['business_id'] as String,
-      uploadedBy: row['uploaded_by'] as String,
-      fileName: row['file_name'] as String,
-      filePath: row['file_path'] as String,
-      importType: row['import_type'] as String,
+      uploadedBy: row['uploaded_by'] as String? ?? '',
+      fileName: row['file_name'] as String? ?? '',
+      filePath: row['file_path'] as String? ?? '',
+      importType: row['import_type'] as String? ?? 'sales_transactions',
       rowCount: row['row_count'] as int? ?? 0,
       successCount: row['success_count'] as int? ?? 0,
       errorCount: row['error_count'] as int? ?? 0,

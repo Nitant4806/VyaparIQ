@@ -1,11 +1,15 @@
+import 'dart:convert';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/constants/colors.dart';
 import '../../../../core/constants/dimensions.dart';
+import '../../../../core/l10n/app_localizations.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/utils/extensions.dart';
 import '../../../../data/models/analytics_model.dart';
@@ -30,6 +34,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   List<DailySummaryModel> _monthlyDays = [];
   bool _isLoadingMonthly = false;
   String? _loadedBusinessId;
+  String? _qrLoadedForBusinessId;
+  String? _qrToken;
+  Map<String, dynamic>? _customerStats;
+  bool _loadingQr = false;
 
   @override
   void initState() {
@@ -82,7 +90,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Profile'),
+        title: Text(AppLocalizations.of(context).t('profile')),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => context.go('/shopkeeper/home'),
@@ -134,6 +142,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
                 // Business Profile Card
                 _buildBusinessProfileCard(context, business),
+
+                const SizedBox(height: AppDimensions.spacingLg),
+
+                // QR Customer Check-In & Retention Card
+                _buildQrCheckInCard(context, business),
 
                 const SizedBox(height: AppDimensions.spacingLg),
 
@@ -264,6 +277,132 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
+  Future<void> _loadQrStats(final String businessId) async {
+    if (_loadingQr || _qrLoadedForBusinessId == businessId) return;
+    _loadingQr = true;
+    _qrLoadedForBusinessId = businessId;
+    try {
+      final client = Supabase.instance.client;
+      final biz = await client
+          .from('businesses')
+          .select('qr_token')
+          .eq('id', businessId)
+          .maybeSingle();
+      final token = biz?['qr_token']?.toString();
+      Map<String, dynamic>? stats;
+      try {
+        final now = DateTime.now();
+        final start = now.subtract(const Duration(days: 30)).toIso8601String().split('T').first;
+        final end = now.toIso8601String().split('T').first;
+        final raw = await client.rpc(
+          'get_customer_analytics_rpc',
+          params: {
+            'p_business_id': businessId,
+            'p_start_date': start,
+            'p_end_date': end,
+          },
+        );
+        if (raw is Map<String, dynamic>) stats = raw;
+      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _qrToken = token;
+          _customerStats = stats;
+        });
+      }
+    } catch (_) {
+      // Safe fallback when Supabase isn't initialized (widget tests)
+    } finally {
+      _loadingQr = false;
+    }
+  }
+
+  Widget _buildQrCheckInCard(final BuildContext context, final BusinessModel business) {
+    final theme = Theme.of(context);
+    if (_qrLoadedForBusinessId != business.id && !_loadingQr) {
+      WidgetsBinding.instance.addPostFrameCallback((final _) => _loadQrStats(business.id));
+    }
+    final checkInUrl = _qrToken != null && _qrToken!.isNotEmpty
+        ? 'https://vyapariq-qr.hedambanitant.workers.dev/?token=$_qrToken&api=https://vthsreyxteqmkzdnfbnj.supabase.co/functions/v1/qr-checkin'
+        : null;
+    final newCount = (_customerStats?['new_customers'] as num?)?.toInt() ?? 0;
+    final retCount = (_customerStats?['returning_customers'] as num?)?.toInt() ?? 0;
+    final anonCount = (_customerStats?['anonymous_visits'] as num?)?.toInt() ?? 0;
+    final repeatRate = (_customerStats?['repeat_purchase_rate'] as num?)?.toDouble() ?? 0.0;
+    final avgRating = (_customerStats?['average_rating'] as num?)?.toDouble();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppDimensions.spacingMd),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.qr_code_2_rounded, color: theme.colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'QR Customer Check-In (30d)',
+                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                if (avgRating != null)
+                  Chip(
+                    avatar: const Icon(Icons.star_rounded, size: 16, color: Colors.amber),
+                    label: Text(avgRating.toStringAsFixed(1)),
+                    visualDensity: VisualDensity.compact,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(child: _buildMiniStat('New', '$newCount')),
+                Expanded(child: _buildMiniStat('Returning', '$retCount')),
+                Expanded(child: _buildMiniStat('Guest', '$anonCount')),
+                Expanded(child: _buildMiniStat('Repeat', '${repeatRate.toStringAsFixed(0)}%')),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              checkInUrl ?? 'QR token will appear once the Phase 2 migration is active.',
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+            if (checkInUrl != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: checkInUrl));
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('QR check-in link copied to clipboard.'),
+                        backgroundColor: AppColors.success,
+                      ),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.copy, size: 16),
+                label: const Text('Copy Check-In Link'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMiniStat(final String label, final String value) {
+    final theme = Theme.of(context);
+    return Column(
+      children: [
+        Text(value, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+        Text(label, style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+      ],
+    );
+  }
+
   Widget _buildBusinessProfileCard(final BuildContext context, final BusinessModel business) {
     final theme = Theme.of(context);
 
@@ -277,7 +416,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               children: [
                 Icon(Icons.business, color: theme.colorScheme.primary),
                 const SizedBox(width: 8),
-                Text('Business Profile', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
+                Expanded(
+                  child: Text('Business Profile', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
+                ),
+                IconButton(
+                  tooltip: AppLocalizations.of(context).t('edit_business'),
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () => _showEditBusinessProfileDialog(business),
+                ),
               ],
             ),
             const SizedBox(height: AppDimensions.spacingMd),
@@ -747,6 +893,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ),
           const Divider(height: 1, indent: 56),
           ListTile(
+            leading: Icon(Icons.download_outlined, color: theme.colorScheme.primary),
+            title: Text(AppLocalizations.of(context).t('export_my_data')),
+            subtitle: Text(AppLocalizations.of(context).t('export_my_data_sub')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _exportMyBusinessData,
+          ),
+          const Divider(height: 1, indent: 56),
+          ListTile(
             leading: Icon(Icons.privacy_tip, color: theme.colorScheme.primary),
             title: const Text('Privacy & Data'),
             subtitle: const Text('DPDP Act 2023 & tenant isolation details'),
@@ -840,6 +994,157 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
+  Future<void> _showEditBusinessProfileDialog(final BusinessModel business) async {
+    final nameController = TextEditingController(text: business.businessName);
+    final addressController = TextEditingController(text: business.address ?? '');
+    final cityController = TextEditingController(text: business.city ?? '');
+    final stateController = TextEditingController(text: business.state ?? '');
+    final hoursController = TextEditingController();
+
+    await showDialog<void>(
+      context: context,
+      builder: (final dialogCtx) => AlertDialog(
+        title: Text(AppLocalizations.of(context).t('edit_business')),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameController,
+                decoration: const InputDecoration(labelText: 'Business Name'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: addressController,
+                decoration: const InputDecoration(labelText: 'Address'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: cityController,
+                decoration: const InputDecoration(labelText: 'City'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: stateController,
+                decoration: const InputDecoration(labelText: 'State'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: hoursController,
+                decoration: const InputDecoration(
+                  labelText: 'Opening Hours (optional)',
+                  hintText: 'e.g., 10:00 AM - 10:00 PM',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final updates = <String, dynamic>{
+                if (nameController.text.trim().isNotEmpty)
+                  'business_name': nameController.text.trim(),
+                'address': addressController.text.trim(),
+                'city': cityController.text.trim(),
+                'state': stateController.text.trim(),
+                if (hoursController.text.trim().isNotEmpty)
+                  'opening_hours': {'summary': hoursController.text.trim()},
+              };
+              try {
+                final res = await ref
+                    .read(businessRepositoryProvider)
+                    .updateBusiness(business.id, updates);
+                res.fold(
+                  (final failure) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Failed to update business: ${failure.message}'),
+                          backgroundColor: AppColors.danger,
+                        ),
+                      );
+                    }
+                  },
+                  (final refreshed) {
+                    ref.read(selectedBusinessProvider.notifier).state = refreshed;
+                    if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Business profile updated.'),
+                          backgroundColor: AppColors.success,
+                        ),
+                      );
+                    }
+                  },
+                );
+              } on Exception catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Failed to update business: $e'),
+                      backgroundColor: AppColors.danger,
+                    ),
+                  );
+                }
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _exportMyBusinessData() async {
+    final business = ref.read(selectedBusinessProvider);
+    if (business == null) return;
+    try {
+      final client = Supabase.instance.client;
+      final summaries = await client
+          .from('daily_summaries')
+          .select()
+          .eq('business_id', business.id)
+          .order('summary_date', ascending: false)
+          .limit(365);
+      final notes = await client
+          .from('daily_notes')
+          .select()
+          .eq('business_id', business.id)
+          .order('note_date', ascending: false)
+          .limit(365);
+      final payload = const JsonEncoder.withIndent('  ').convert({
+        'exported_at': DateTime.now().toIso8601String(),
+        'business': business.toJson(),
+        'daily_summaries': summaries,
+        'daily_notes': notes,
+      });
+      await Clipboard.setData(ClipboardData(text: payload));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Business data JSON copied to clipboard (DPDP export).'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      }
+    } on Exception catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Export failed: $e'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
   void _showEditProfileDialog() {
     final nameController = TextEditingController(text: ref.read(profileProvider).value?.user.fullName ?? '');
     final phoneController = TextEditingController(text: ref.read(profileProvider).value?.user.phone ?? '');
@@ -909,7 +1214,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               groupValue: current,
               title: const Text('English'),
               onChanged: (final v) {
-                if (v != null) ref.read(localeProvider.notifier).state = Locale(v);
+                if (v != null) ref.read(localeProvider.notifier).setLocale(Locale(v));
                 Navigator.pop(ctx);
               },
             ),
@@ -918,7 +1223,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               groupValue: current,
               title: const Text('हिंदी (Hindi)'),
               onChanged: (final v) {
-                if (v != null) ref.read(localeProvider.notifier).state = Locale(v);
+                if (v != null) ref.read(localeProvider.notifier).setLocale(Locale(v));
                 Navigator.pop(ctx);
               },
             ),
@@ -927,7 +1232,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               groupValue: current,
               title: const Text('ગુજરાતી (Gujarati)'),
               onChanged: (final v) {
-                if (v != null) ref.read(localeProvider.notifier).state = Locale(v);
+                if (v != null) ref.read(localeProvider.notifier).setLocale(Locale(v));
                 Navigator.pop(ctx);
               },
             ),
@@ -951,7 +1256,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               groupValue: current,
               title: Text(mode.name.capitalize),
               onChanged: (final v) {
-                if (v != null) ref.read(themeModeProvider.notifier).state = v;
+                if (v != null) ref.read(themeModeProvider.notifier).setThemeMode(v);
                 Navigator.pop(ctx);
               },
             );

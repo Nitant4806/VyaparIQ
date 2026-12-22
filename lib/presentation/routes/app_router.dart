@@ -33,22 +33,8 @@ import '../shopkeeper/screens/report_detail_screen.dart';
 import '../shopkeeper/screens/reports_screen.dart';
 import '../shopkeeper/screens/target_tracker_screen.dart';
 
-// Auth version notifier for GoRouter refresh (single instance, ChangeNotifier)
-class AuthVersionNotifier extends ChangeNotifier {
-  int _version = 0;
-  int get version => _version;
-
-  void bump() {
-    _version++;
-    notifyListeners();
-  }
-}
-
-final authVersionProvider = Provider<AuthVersionNotifier>((final ref) {
-  final notifier = AuthVersionNotifier();
-  ref.onDispose(notifier.dispose);
-  return notifier;
-});
+// Reuses the canonical authVersionProvider from app_providers.dart so
+// AuthStateNotifier updates always trigger GoRouter redirect refresh.
 
 CustomTransitionPage<void> _vyaparPage(final GoRouterState state, final Widget child) {
   return CustomTransitionPage<void>(
@@ -355,8 +341,9 @@ class AdminShell extends ConsumerWidget {
                 onTap: onTap,
                 onToggleTheme: () {
                   final current = ref.read(themeModeProvider);
-                  ref.read(themeModeProvider.notifier).state =
-                      current == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+                  ref.read(themeModeProvider.notifier).setThemeMode(
+                        current == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark,
+                      );
                 },
                 onLogout: () async {
                   await ref.read(authStateProvider.notifier).signOut();
@@ -416,8 +403,9 @@ class ShopkeeperShell extends ConsumerWidget {
                 onTap: (final i) => _onDestinationSelected(context, i),
                 onToggleTheme: () {
                   final current = ref.read(themeModeProvider);
-                  ref.read(themeModeProvider.notifier).state =
-                      current == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+                  ref.read(themeModeProvider.notifier).setThemeMode(
+                        current == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark,
+                      );
                 },
               ),
               Expanded(child: child),
@@ -430,7 +418,11 @@ class ShopkeeperShell extends ConsumerWidget {
 
   int _getSelectedIndex(final String location) {
     if (location == '/shopkeeper/home') return 0;
-    if (location.startsWith('/shopkeeper/analytics') || location.startsWith('/shopkeeper/daily-analytics')) return 1;
+    if (location.startsWith('/shopkeeper/analytics') ||
+        location.startsWith('/shopkeeper/daily-analytics') ||
+        location.startsWith('/shopkeeper/targets')) {
+      return 1;
+    }
     if (location.startsWith('/shopkeeper/reports')) return 2;
     if (location.startsWith('/shopkeeper/insights') || location.startsWith('/shopkeeper/recommendations')) return 3;
     if (location.startsWith('/shopkeeper/profile') || location.startsWith('/shopkeeper/business-journey')) return 4;

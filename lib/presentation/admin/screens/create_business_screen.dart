@@ -88,11 +88,8 @@ class _CreateBusinessScreenState extends ConsumerState<CreateBusinessScreen> {
                 ),
                 items: const [
                   DropdownMenuItem(value: 'restaurant', child: Text('Restaurant')),
+                  DropdownMenuItem(value: 'cafe', child: Text('Café')),
                   DropdownMenuItem(value: 'salon', child: Text('Salon')),
-                  DropdownMenuItem(value: 'spa', child: Text('Spa')),
-                  DropdownMenuItem(value: 'gym', child: Text('Gym')),
-                  DropdownMenuItem(value: 'retail', child: Text('Retail')),
-                  DropdownMenuItem(value: 'other', child: Text('Other')),
                 ],
                 onChanged: (final value) => setState(() => _selectedCategory = value ?? 'restaurant'),
                 validator: Validators.required,

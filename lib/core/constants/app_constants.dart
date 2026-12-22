@@ -51,9 +51,17 @@ class AppConstants {
   static const String roleAnalyst = 'analyst';
   static const String roleManager = 'manager';
   
-  // Business Categories
+  // Active Business Categories (new onboarding & UI selectors)
   static const List<String> businessCategories = [
     'restaurant',
+    'cafe',
+    'salon',
+  ];
+
+  // All supported Business Categories (includes archived legacy rows for read-only display)
+  static const List<String> allBusinessCategories = [
+    'restaurant',
+    'cafe',
     'salon',
     'spa',
     'gym',

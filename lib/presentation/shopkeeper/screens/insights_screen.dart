@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/constants/colors.dart';
 import '../../../../core/constants/dimensions.dart';
+import '../../../../core/l10n/app_localizations.dart';
 import '../../../../data/models/insight_model.dart';
 import '../../../../presentation/providers/app_providers.dart';
 import '../../../../presentation/providers/shopkeeper_providers.dart';
@@ -20,6 +22,8 @@ class InsightsScreen extends ConsumerStatefulWidget {
 }
 
 class _InsightsScreenState extends ConsumerState<InsightsScreen> {
+  List<Map<String, dynamic>> _diagnostics = [];
+
   @override
   void initState() {
     super.initState();
@@ -38,7 +42,91 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
     if (business != null && mounted) {
       await ref.read(insightsProvider.notifier).loadInsights(business!.id);
       await ref.read(recommendationsProvider.notifier).loadRecommendations(business!.id);
+      await _loadDiagnostics(business!.id);
     }
+  }
+
+  Future<void> _loadDiagnostics(final String businessId) async {
+    try {
+      final rows = await Supabase.instance.client
+          .from('diagnostics')
+          .select()
+          .eq('business_id', businessId)
+          .inFilter('status', ['published', 'resolved'])
+          .order('period_end', ascending: false)
+          .limit(10);
+      if (mounted) {
+        setState(() => _diagnostics = List<Map<String, dynamic>>.from(rows));
+      }
+    } catch (_) {
+      // Safe fallback when uninitialized in widget tests or pre-migration
+    }
+  }
+
+  Future<void> _showReplyContextDialog(final Map<String, dynamic> diag) async {
+    final controller = TextEditingController(
+      text: diag['owner_context_answer']?.toString() ?? '',
+    );
+    await showDialog<void>(
+      context: context,
+      builder: (final dialogCtx) => AlertDialog(
+        title: const Text('Add Owner Context'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              diag['owner_context_question']?.toString() ?? 'Share context for this period:',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                hintText: 'e.g., Closed 2 days for renovation, rainy week, new combo...',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogCtx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () async {
+              final answer = controller.text.trim();
+              if (answer.isEmpty) return;
+              try {
+                await Supabase.instance.client.rpc(
+                  'submit_diagnostic_context_rpc',
+                  params: {
+                    'p_diagnostic_id': diag['id'],
+                    'p_answer': answer,
+                  },
+                );
+                if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                final biz = ref.read(selectedBusinessProvider);
+                if (biz != null) await _loadDiagnostics(biz.id);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Context shared with your VyaparIQ analyst.'),
+                      backgroundColor: AppColors.success,
+                    ),
+                  );
+                }
+              } on Exception catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Could not save context: $e'), backgroundColor: AppColors.danger),
+                  );
+                }
+              }
+            },
+            child: const Text('Submit'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -51,7 +139,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Insights & Recommendations'),
+          title: Text(AppLocalizations.of(context).t('insights_recommendations')),
           leading: IconButton(
             icon: const Icon(Icons.arrow_back),
             onPressed: () => context.go('/shopkeeper/home'),
@@ -115,7 +203,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
   Widget _buildInsightsList(final BuildContext context, final InsightsState state) {
     final insights = state.insights;
 
-    if (insights.isEmpty) {
+    if (insights.isEmpty && _diagnostics.isEmpty) {
       return EmptyState(
         title: 'No Insights Available',
         message: 'Data-driven insights will appear here when your admin publishes them',
@@ -128,6 +216,8 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
       );
     }
 
+    final totalItems = _diagnostics.length + insights.length;
+
     return RefreshIndicator(
       onRefresh: _initData,
       child: Center(
@@ -135,9 +225,12 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
           constraints: const BoxConstraints(maxWidth: 960),
           child: ListView.builder(
             padding: const EdgeInsets.all(AppDimensions.spacingMd),
-            itemCount: insights.length,
+            itemCount: totalItems,
             itemBuilder: (final context, final index) {
-              final insight = insights[index];
+              if (index < _diagnostics.length) {
+                return _buildDiagnosticCard(context, _diagnostics[index]);
+              }
+              final insight = insights[index - _diagnostics.length];
               return InsightCard(
                 title: insight.title,
                 description: insight.description,
@@ -149,6 +242,91 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
             },
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildDiagnosticCard(final BuildContext context, final Map<String, dynamic> diag) {
+    final theme = Theme.of(context);
+    final severity = (diag['severity']?.toString() ?? 'medium').toLowerCase();
+    final accent = severity == 'critical' || severity == 'high'
+        ? AppColors.danger
+        : AppColors.warning;
+    final hypotheses = (diag['hypotheses'] is List)
+        ? List<Map<String, dynamic>>.from(
+            (diag['hypotheses'] as List).whereType<Map>(),
+          )
+        : <Map<String, dynamic>>[];
+    final question = diag['owner_context_question']?.toString();
+    final answer = diag['owner_context_answer']?.toString();
+
+    return VyaparSurface(
+      margin: const EdgeInsets.only(bottom: 12),
+      topAccentColor: accent,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  diag['title']?.toString() ?? 'Diagnostic Alert',
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              VyaparStatusBadge(label: severity.toUpperCase(), color: accent),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(diag['summary']?.toString() ?? '', style: theme.textTheme.bodyMedium),
+          if (hypotheses.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Possible hypotheses (not guaranteed):',
+              style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            ...hypotheses.map(
+              (final h) => Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Text(
+                  '• ${h['hypothesis']} (${h['confidence'] ?? 'low'} confidence)',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+            ),
+          ],
+          if (question != null && question.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Question: $question', style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600)),
+                  if (answer != null && answer.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text('Your reply: $answer', style: theme.textTheme.bodySmall?.copyWith(color: AppColors.success)),
+                  ],
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () => _showReplyContextDialog(diag),
+                      icon: const Icon(Icons.reply, size: 16),
+                      label: Text(answer != null && answer.isNotEmpty ? 'Update Reply' : 'Add Context'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

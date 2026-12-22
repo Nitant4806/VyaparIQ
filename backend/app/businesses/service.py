@@ -13,7 +13,8 @@ from ..security.auth import (
 )
 from ..security.audit import InMemoryAuditSink
 
-ALLOWED_CATEGORIES = {"restaurant", "salon", "spa", "gym", "retail", "other"}
+ALLOWED_CATEGORIES = {"restaurant", "cafe", "salon", "spa", "gym", "retail", "other"}
+ACTIVE_CATEGORIES = {"restaurant", "cafe", "salon"}
 
 
 class BusinessRecord(BaseModel):

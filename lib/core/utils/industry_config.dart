@@ -24,6 +24,14 @@ class IndustryConfig {
           unitLabel: 'dishes',
           emptyGuidance: 'Ask your Admin to import your restaurant POS/bill items to see dish performance.',
         );
+      case 'cafe':
+        return const IndustryConfig(
+          itemPluralLabel: 'Menu Items',
+          topItemsTitle: 'Top Selling Beverages & Bites',
+          slowItemsTitle: 'Slow-Moving Café Items',
+          unitLabel: 'items',
+          emptyGuidance: 'Ask your Admin to import your café POS bills to see beverage & food performance.',
+        );
       case 'salon':
       case 'spa':
         return const IndustryConfig(
@@ -31,7 +39,7 @@ class IndustryConfig {
           topItemsTitle: 'Top Performing Services',
           slowItemsTitle: 'Low-Demand Services',
           unitLabel: 'bookings',
-          emptyGuidance: 'Ask your Admin to import your salon/spa service records to see service performance.',
+          emptyGuidance: 'Ask your Admin to import your salon service records to see service performance.',
         );
       case 'gym':
         return const IndustryConfig(

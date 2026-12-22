@@ -8,6 +8,7 @@ import pandas as pd
 
 INDUSTRY_CONFIG = {
     "restaurant": {"item_label": "Menu Items", "primary_kpi": "Orders", "supports_busy_hours": True},
+    "cafe": {"item_label": "Menu Items", "primary_kpi": "Orders", "supports_busy_hours": True},
     "salon": {"item_label": "Services", "primary_kpi": "Bookings", "supports_busy_hours": True},
     "spa": {"item_label": "Treatments", "primary_kpi": "Bookings", "supports_busy_hours": True},
     "gym": {"item_label": "Memberships & Plans", "primary_kpi": "Transactions", "supports_busy_hours": False},

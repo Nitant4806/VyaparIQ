@@ -39,16 +39,19 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     final dashboardState = ref.watch(adminDashboardProvider);
 
     return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: () async {
-          await ref.read(adminDashboardProvider.notifier).loadDashboardData();
-        },
-        child: dashboardState.when(
-          data: (final data) => _buildDashboard(context, data),
-          loading: _buildLoadingState,
-          error: (final error, final stack) => ErrorBanner(
-            message: 'Failed to load dashboard: $error',
-            onRetry: () => ref.read(adminDashboardProvider.notifier).loadDashboardData(),
+      body: SafeArea(
+        bottom: false,
+        child: RefreshIndicator(
+          onRefresh: () async {
+            await ref.read(adminDashboardProvider.notifier).loadDashboardData();
+          },
+          child: dashboardState.when(
+            data: (final data) => _buildDashboard(context, data),
+            loading: _buildLoadingState,
+            error: (final error, final stack) => ErrorBanner(
+              message: 'Failed to load dashboard: $error',
+              onRetry: () => ref.read(adminDashboardProvider.notifier).loadDashboardData(),
+            ),
           ),
         ),
       ),
@@ -125,8 +128,9 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                     primaryValue: '${data.activeClients} / ${data.totalClients} Active',
                     subtitle: 'Registered client businesses across Gujarat & India',
                     breakdownItems: [
-                      (label: 'Published Reports', value: data.reportsPublished.toString()),
-                      (label: 'Pending Drafts', value: data.pendingReports.toString()),
+                      (label: 'MRR', value: '₹${(data.mrrPaise / 100).toStringAsFixed(0)}'),
+                      (label: 'Churn', value: '${data.churnRatePercent.toStringAsFixed(1)}%'),
+                      (label: '7d Compliance', value: '${data.complianceRatePercent.toStringAsFixed(0)}%'),
                       (label: 'Failed Imports', value: data.failedImports.toString()),
                     ],
                   ),
@@ -568,13 +572,15 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
               DropdownButtonFormField<String>(
                 initialValue: selectedCategory,
                 decoration: const InputDecoration(labelText: 'Category'),
-                items: const [
-                  DropdownMenuItem(value: 'restaurant', child: Text('Restaurant')),
-                  DropdownMenuItem(value: 'salon', child: Text('Salon')),
-                  DropdownMenuItem(value: 'spa', child: Text('Spa')),
-                  DropdownMenuItem(value: 'gym', child: Text('Gym')),
-                  DropdownMenuItem(value: 'retail', child: Text('Retail')),
-                  DropdownMenuItem(value: 'other', child: Text('Other')),
+                items: [
+                  const DropdownMenuItem(value: 'restaurant', child: Text('Restaurant')),
+                  const DropdownMenuItem(value: 'cafe', child: Text('Café')),
+                  const DropdownMenuItem(value: 'salon', child: Text('Salon')),
+                  if (!const {'restaurant', 'cafe', 'salon'}.contains(business.category.toLowerCase()))
+                    DropdownMenuItem(
+                      value: business.category,
+                      child: Text('${business.category.toUpperCase()} (Legacy)'),
+                    ),
                 ],
                 onChanged: (final value) {
                   if (value != null) selectedCategory = value;

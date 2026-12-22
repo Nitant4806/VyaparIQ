@@ -40,11 +40,20 @@ class _DataUploadScreenState extends ConsumerState<DataUploadScreen> {
   String? _errorMessage;
   String _businessCategory = 'other';
   String? _businessName;
+  final TextEditingController _customTypeController = TextEditingController();
+  final TextEditingController _customFieldsController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((final _) => _resolveBusinessMeta());
+  }
+
+  @override
+  void dispose() {
+    _customTypeController.dispose();
+    _customFieldsController.dispose();
+    super.dispose();
   }
 
   Future<void> _resolveBusinessMeta() async {
@@ -80,15 +89,27 @@ class _DataUploadScreenState extends ConsumerState<DataUploadScreen> {
     'sales_transactions',
     'daily_summary',
     'products',
+    'services',
     'expenses',
+    'custom',
   ];
 
   final Map<String, List<String>> _requiredColumns = {
     'sales_transactions': ['transaction_reference', 'transaction_date', 'gross_amount_paise'],
     'products': ['product_name'],
+    'services': ['service_name'],
     'expenses': ['expense_category', 'expense_date', 'amount_paise'],
     'daily_summary': ['summary_date', 'total_sales_paise', 'total_orders', 'net_sales_paise'],
+    'custom': [],
   };
+
+  String get _effectiveImportType {
+    if (_selectedImportType == 'custom') {
+      final raw = _customTypeController.text.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '_');
+      return raw.isNotEmpty ? raw : 'custom';
+    }
+    return _selectedImportType ?? 'sales_transactions';
+  }
 
   @override
   Widget build(final BuildContext context) {
@@ -446,6 +467,43 @@ class _DataUploadScreenState extends ConsumerState<DataUploadScreen> {
               );
             },
           ),
+          if (_selectedImportType == 'custom') ...[
+            const SizedBox(height: AppDimensions.spacingMd),
+            Container(
+              padding: const EdgeInsets.all(AppDimensions.spacingMd),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
+                border: Border.all(color: theme.colorScheme.primary.withValues(alpha: 0.35)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Customize Import Type',
+                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _customTypeController,
+                    decoration: const InputDecoration(
+                      labelText: 'Custom Type Name (e.g. Appointments, Packages)',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _customFieldsController,
+                    decoration: const InputDecoration(
+                      labelText: 'Target Columns (comma-separated, optional)',
+                      hintText: 'e.g. client_name, service_name, price_paise, date',
+                      isDense: true,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -610,22 +668,26 @@ class _DataUploadScreenState extends ConsumerState<DataUploadScreen> {
                     Expanded(
                       flex: 2,
                       child: DropdownButtonFormField<String>(
+                        isExpanded: true,
                         initialValue: () {
                           final selected = _columnMapping[header] ?? suggested ?? '';
                           return targetFields.contains(selected) ? selected : '';
                         }(),
                         decoration: InputDecoration(
                           isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(AppDimensions.radiusSm),
                           ),
                         ),
                         items: [
-                          const DropdownMenuItem(value: '', child: Text('-- Ignore --')),
+                          const DropdownMenuItem(
+                            value: '',
+                            child: Text('-- Ignore --', overflow: TextOverflow.ellipsis),
+                          ),
                           ...targetFields.map((final field) => DropdownMenuItem(
                             value: field,
-                            child: Text(_formatFieldName(field)),
+                            child: Text(_formatFieldName(field), overflow: TextOverflow.ellipsis),
                           )),
                         ],
                         onChanged: (final value) {
@@ -655,6 +717,43 @@ Expanded(
               );
             },
           ),
+          if (_selectedImportType == 'custom') ...[
+            const SizedBox(height: AppDimensions.spacingMd),
+            Container(
+              padding: const EdgeInsets.all(AppDimensions.spacingMd),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
+                border: Border.all(color: theme.colorScheme.primary.withValues(alpha: 0.35)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Customize Import Type',
+                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _customTypeController,
+                    decoration: const InputDecoration(
+                      labelText: 'Custom Type Name (e.g. Appointments, Packages)',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _customFieldsController,
+                    decoration: const InputDecoration(
+                      labelText: 'Target Columns (comma-separated, optional)',
+                      hintText: 'e.g. client_name, service_name, price_paise, date',
+                      isDense: true,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1002,7 +1101,7 @@ Expanded(
         businessId: widget.businessId,
         fileName: _selectedFile!.name,
         filePath: uploadedPath!,
-        importType: _selectedImportType ?? 'sales_transactions',
+        importType: _effectiveImportType,
       );
 
       DataImportModel? createdRecord;
@@ -1214,15 +1313,17 @@ Expanded(
           }
 
           // Per-business-type accuracy rules
-          if (businessCategory == 'restaurant') {
+          if (businessCategory == 'restaurant' || businessCategory == 'cafe') {
+            final maxSingleBillPaise = businessCategory == 'cafe' ? 2000000 : 5000000;
+            final maxBillLabel = businessCategory == 'cafe' ? '₹20,000' : '₹50,000';
             if (grossVal > 0 && discVal > grossVal * 0.4) {
-              warnings.add(ValidationWarningModel(rowIndex: i, field: 'discount_paise', message: 'High restaurant discount (>40%)', value: row[discCol]));
+              warnings.add(ValidationWarningModel(rowIndex: i, field: 'discount_paise', message: 'High $businessCategory discount (>40%)', value: row[discCol]));
             }
-            if (grossVal > 5000000) {
-              warnings.add(ValidationWarningModel(rowIndex: i, field: 'gross_amount_paise', message: 'Unusually high restaurant bill (>₹50,000)', value: row[grossCol]));
+            if (grossVal > maxSingleBillPaise) {
+              warnings.add(ValidationWarningModel(rowIndex: i, field: 'gross_amount_paise', message: 'Unusually high $businessCategory bill (>$maxBillLabel)', value: row[grossCol]));
             }
             if (payCol != null && (row[payCol]?.toString().trim().isEmpty ?? true)) {
-              warnings.add(ValidationWarningModel(rowIndex: i, field: 'payment_method', message: 'Missing payment method for restaurant bill'));
+              warnings.add(ValidationWarningModel(rowIndex: i, field: 'payment_method', message: 'Missing payment method for $businessCategory bill'));
             }
           } else if (businessCategory == 'salon' || businessCategory == 'spa') {
             if (grossVal > 0 && discVal > grossVal * 0.5) {
@@ -1647,15 +1748,29 @@ Expanded(
               dedupedByDate.values.toList(),
               onConflict: 'business_id,summary_date',
             );
-          } else {
+          } else if (importType == 'products' || importType == 'expenses') {
             await client.from(importType).insert(mappedRecords);
+          } else {
+            await client.from('data_imports').update({
+              'status': 'failed',
+              'success_count': 0,
+              'error_count': _parsedCsvRows.length,
+            }).eq('id', importId);
+            throw StateError(
+              'Import type "$importType" is staged for Phase 2 schema migration and is not writable yet.',
+            );
           }
         }
 
+        final errorCount = _parsedCsvRows.length - mappedRecords.length;
+        final importStatus = mappedRecords.isEmpty
+            ? 'failed'
+            : (errorCount > 0 ? 'partial' : 'completed');
+
         await client.from('data_imports').update({
-          'status': 'completed',
+          'status': importStatus,
           'success_count': mappedRecords.length,
-          'error_count': _parsedCsvRows.length - mappedRecords.length,
+          'error_count': errorCount,
         }).eq('id', importId);
 
         await AuditLogService.record(
@@ -1957,9 +2072,17 @@ Expanded(
       case 'customers':
         return ['customer_name', 'phone', 'email', 'address', 'loyalty_points'];
       case 'services':
-        return ['service_name', 'category', 'price_paise', 'duration_minutes', 'description'];
+        return ['service_name', 'category', 'price_paise', 'selling_price_paise', 'unit_cost_paise', 'duration_minutes', 'status', 'description'];
       case 'memberships':
         return ['member_name', 'phone', 'plan_type', 'start_date', 'end_date', 'status'];
+      case 'custom':
+        final customFields = _customFieldsController.text
+            .split(',')
+            .map((final s) => s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '_'))
+            .where((final s) => s.isNotEmpty)
+            .toList();
+        final fileHeaders = _preview?.headers ?? const <String>[];
+        return <String>{...customFields, ...fileHeaders}.toList();
       default:
         return [];
     }
@@ -2024,8 +2147,9 @@ Expanded(
       case 'expenses': return 'Expenses';
       case 'inventory': return 'Inventory';
       case 'customers': return 'Customers';
-      case 'services': return 'Services';
+      case 'services': return 'Services (Salon only)';
       case 'memberships': return 'Memberships';
+      case 'custom': return 'Customize (Custom Type)';
       default: return type.capitalize;
     }
   }

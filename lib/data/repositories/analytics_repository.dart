@@ -278,8 +278,40 @@ class AnalyticsRepositoryImpl implements AnalyticsRepository {
     required final DateTime endDate,
   }) async {
     return runCatching(() async {
-      // This would require customer tracking in transactions
-      // For now, return placeholder data
+      final startStr = startDate.toIso8601String().split('T').first;
+      final endStr = endDate.toIso8601String().split('T').first;
+      try {
+        final raw = await _client.rpc(
+          'get_customer_analytics_rpc',
+          params: {
+            'p_business_id': businessId,
+            'p_start_date': startStr,
+            'p_end_date': endStr,
+          },
+        );
+        if (raw is Map<String, dynamic>) {
+          final channelsRaw = raw['acquisition_channels'];
+          final channels = <String, int>{};
+          if (channelsRaw is Map) {
+            for (final entry in channelsRaw.entries) {
+              channels[entry.key.toString()] = (entry.value as num?)?.toInt() ?? 0;
+            }
+          }
+          return CustomerAnalyticsModel(
+            newCustomers: (raw['new_customers'] as num?)?.toInt() ?? 0,
+            returningCustomers: (raw['returning_customers'] as num?)?.toInt() ?? 0,
+            totalCustomers: (raw['total_customers'] as num?)?.toInt() ?? 0,
+            repeatPurchaseRate: (raw['repeat_purchase_rate'] as num?)?.toDouble() ?? 0.0,
+            averagePurchaseFrequency: (raw['average_purchase_frequency'] as num?)?.toDouble() ?? 0.0,
+            retentionRate: (raw['retention_rate'] as num?)?.toDouble() ?? 0.0,
+            averageRevenuePerCustomerPaise:
+                (raw['average_revenue_per_customer_paise'] as num?)?.toInt() ?? 0,
+            acquisitionChannels: channels,
+          );
+        }
+      } on PostgrestException catch (_) {
+        // Fallback if Phase 5 migration has not been applied yet
+      }
       return const CustomerAnalyticsModel(
         newCustomers: 0,
         returningCustomers: 0,

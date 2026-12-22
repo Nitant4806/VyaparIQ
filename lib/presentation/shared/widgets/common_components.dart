@@ -293,9 +293,11 @@ class BusinessCard extends StatelessWidget {
   }
 
   IconData _getCategoryIcon(final String category) {
-    switch (category) {
+    switch (category.toLowerCase()) {
       case 'restaurant':
         return Icons.restaurant;
+      case 'cafe':
+        return Icons.local_cafe;
       case 'salon':
         return Icons.content_cut;
       case 'spa':

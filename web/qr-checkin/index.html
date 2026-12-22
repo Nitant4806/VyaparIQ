@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VyaparIQ Check-In</title>
+  <style>
+    :root { --navy:#14233B; --teal:#16A6A1; --bg:#F5F7FA; --text:#1E293B; --muted:#64748B; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); display:flex; justify-content:center; padding:24px 16px; }
+    .card { width:100%; max-width:420px; background:#fff; border-radius:16px; padding:24px; box-shadow:0 8px 24px rgba(20,35,59,.08); }
+    .brand { display:flex; align-items:center; gap:10px; margin-bottom:16px; }
+    .badge { background:var(--navy); color:#fff; font-weight:700; font-size:12px; padding:6px 10px; border-radius:8px; }
+    h1 { font-size:20px; margin:0 0 4px; color:var(--navy); }
+    p.sub { margin:0 0 18px; font-size:13px; color:var(--muted); }
+    label { display:block; font-size:13px; font-weight:600; margin-bottom:6px; }
+    input[type="tel"], textarea { width:100%; padding:12px; border:1px solid #CBD5E1; border-radius:10px; font-size:15px; }
+    .consent { display:flex; gap:8px; align-items:flex-start; font-size:12px; color:var(--muted); margin:12px 0 16px; }
+    button { width:100%; padding:13px; border:0; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer; }
+    .btn-primary { background:var(--teal); color:#fff; }
+    .btn-secondary { background:#E2E8F0; color:var(--navy); margin-top:10px; }
+    .stars { display:flex; gap:8px; justify-content:center; margin:12px 0; }
+    .star { font-size:32px; background:none; border:0; color:#CBD5E1; cursor:pointer; width:auto; padding:0 4px; }
+    .star.active { color:#F59E0B; }
+    .status { padding:12px; border-radius:10px; background:#ECFDF5; color:#065F46; font-size:14px; font-weight:600; margin-bottom:14px; }
+    .error { padding:10px; border-radius:8px; background:#FEF2F2; color:#991B1B; font-size:13px; margin-bottom:12px; }
+    .hidden { display:none; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">
+      <span class="badge">VIQ</span>
+      <span style="font-size:12px;color:#64748B;">Secure Customer Check-In</span>
+    </div>
+    <h1 id="bizName">Loading business...</h1>
+    <p class="sub" id="bizSub">Confirm your visit in seconds — no app install needed.</p>
+
+    <div id="errBox" class="error hidden"></div>
+
+    <section id="stepIdentify">
+      <label for="phone">Mobile Number (optional)</label>
+      <input id="phone" type="tel" maxlength="13" placeholder="10-digit mobile number" />
+      <label class="consent">
+        <input id="consent" type="checkbox" />
+        <span>I consent to use my mobile number <strong>only</strong> to recognize my visits at this business. It is stored as a secure hash and never shared.</span>
+      </label>
+      <button class="btn-primary" id="btnConfirmIdentified">Confirm Visit</button>
+      <button class="btn-secondary" id="btnGuest">Continue as Guest</button>
+    </section>
+
+    <section id="stepDone" class="hidden">
+      <div class="status" id="doneMsg">Visit confirmed!</div>
+      <p class="sub" style="margin-bottom:8px;">Optional: Rate your experience today</p>
+      <div class="stars" id="stars"></div>
+      <textarea id="comment" rows="2" maxlength="280" placeholder="Short comment (optional)"></textarea>
+      <button class="btn-primary" id="btnFeedback" style="margin-top:12px;">Submit Feedback</button>
+    </section>
+  </main>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const qrToken = params.get("token") || "";
+    const apiBase = params.get("api") || "https://vthsreyxteqmkzdnfbnj.supabase.co/functions/v1/qr-checkin";
+    let visitId = null;
+    let selectedRating = 0;
+
+    const showErr = (m) => { const el = document.getElementById("errBox"); el.textContent = m; el.classList.remove("hidden"); };
+    const hideErr = () => document.getElementById("errBox").classList.add("hidden");
+
+    async function loadBusiness() {
+      if (!qrToken) { showErr("Invalid QR link (missing token)."); return; }
+      try {
+        const res = await fetch(`${apiBase}?token=${encodeURIComponent(qrToken)}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Unable to load business.");
+        document.getElementById("bizName").textContent = data.business.business_name;
+        document.getElementById("bizSub").textContent = `${(data.business.category || "").toUpperCase()} • ${data.business.city || ""}`;
+      } catch (e) { showErr(e.message); }
+    }
+
+    async function checkIn(mode) {
+      hideErr();
+      const payload = { action: "checkin", qr_token: qrToken, mode, confirm: true };
+      if (mode === "identified") {
+        payload.phone = document.getElementById("phone").value.trim();
+        payload.consent = document.getElementById("consent").checked;
+      }
+      try {
+        const res = await fetch(apiBase, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Check-in failed.");
+        visitId = data.visit_id;
+        document.getElementById("doneMsg").textContent = data.message || "Visit confirmed!";
+        document.getElementById("stepIdentify").classList.add("hidden");
+        document.getElementById("stepDone").classList.remove("hidden");
+      } catch (e) { showErr(e.message); }
+    }
+
+    const starsEl = document.getElementById("stars");
+    for (let i = 1; i <= 5; i++) {
+      const b = document.createElement("button");
+      b.className = "star";
+      b.textContent = "★";
+      b.onclick = () => {
+        selectedRating = i;
+        [...starsEl.children].forEach((c, idx) => c.classList.toggle("active", idx < i));
+      };
+      starsEl.appendChild(b);
+    }
+
+    document.getElementById("btnConfirmIdentified").onclick = () => checkIn("identified");
+    document.getElementById("btnGuest").onclick = () => checkIn("guest");
+    document.getElementById("btnFeedback").onclick = async () => {
+      hideErr();
+      if (!selectedRating) { showErr("Please tap 1 to 5 stars first."); return; }
+      const res = await fetch(apiBase, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "feedback",
+          qr_token: qrToken,
+          visit_id: visitId,
+          rating: selectedRating,
+          comment: document.getElementById("comment").value.trim(),
+        }),
+      });
+      if (res.ok) {
+        document.getElementById("btnFeedback").disabled = true;
+        document.getElementById("btnFeedback").textContent = "Thank you for your feedback!";
+      } else {
+        const d = await res.json();
+        showErr(d.error || "Could not submit feedback.");
+      }
+    };
+
+    loadBusiness();
+  </script>
+</body>
+</html>

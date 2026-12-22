@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/constants/colors.dart';
 import '../../../../core/constants/dimensions.dart';
@@ -27,6 +28,9 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
   late DateTime _startDate;
   late DateTime _endDate;
   PeriodType _selectedPeriod = PeriodType.day;
+  List<Map<String, dynamic>> _menuMatrix = [];
+  Map<String, dynamic>? _salonSnapshot;
+  int _lowStockCount = 0;
 
   @override
   void initState() {
@@ -49,6 +53,64 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
       previousStartDate: prevStart,
       previousEndDate: prevEnd,
     );
+    await _loadIndustryModuleData(businessId, start, end);
+  }
+
+  Future<void> _loadIndustryModuleData(
+    final String businessId,
+    final DateTime start,
+    final DateTime end,
+  ) async {
+    final category = ref.read(selectedBusinessProvider)?.category.toLowerCase() ?? '';
+    final startStr = start.toIso8601String().split('T').first;
+    final endStr = end.toIso8601String().split('T').first;
+    try {
+      final client = Supabase.instance.client;
+      if (category == 'salon') {
+        final snap = await client.rpc(
+          'get_kpi_snapshot_rpc',
+          params: {
+            'p_business_id': businessId,
+            'p_start_date': startStr,
+            'p_end_date': endStr,
+          },
+        );
+        if (mounted && snap is Map<String, dynamic>) {
+          setState(() => _salonSnapshot = snap);
+        }
+      } else {
+        final matrix = await client.rpc(
+          'get_menu_engineering_rpc',
+          params: {
+            'p_business_id': businessId,
+            'p_start_date': startStr,
+            'p_end_date': endStr,
+          },
+        );
+        var lowStock = 0;
+        try {
+          final inv = await client
+              .from('inventory_items')
+              .select('current_quantity, reorder_level')
+              .eq('business_id', businessId);
+          lowStock = inv.where((final r) {
+            final cur = (r['current_quantity'] as num?)?.toDouble() ?? 0;
+            final reorder = (r['reorder_level'] as num?)?.toDouble() ?? 0;
+            return cur <= reorder;
+          }).length;
+        } on Exception catch (_) {}
+        if (mounted) {
+          setState(() {
+            _menuMatrix = matrix is List
+                ? matrix.whereType<Map>().map((final m) => Map<String, dynamic>.from(m)).toList()
+                : [];
+            _lowStockCount = lowStock;
+          });
+        }
+      }
+    } catch (_) {
+      // Gracefully skip when uninitialized (tests) or pre-migration
+    }
   }
 
   Future<void> _initAnalytics() async {
@@ -201,7 +263,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
 
                 // Sales Analytics KPIs
                 if (sales != null) ...[
-                  _buildSalesKPIs(context, sales),
+                  _buildSalesKPIs(context, sales, comparisons),
                   const SizedBox(height: AppDimensions.spacingMd),
                   _buildRevenueTrendChart(context, sales),
                   const SizedBox(height: AppDimensions.spacingMd),
@@ -226,6 +288,10 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                   _buildProfitability(context, profitability),
                   const SizedBox(height: AppDimensions.spacingMd),
                 ],
+
+                // Industry-specific snapshot (Menu Matrix / Salon Utilization)
+                if (_menuMatrix.isNotEmpty || _lowStockCount > 0 || _salonSnapshot != null)
+                  _buildIndustryModuleCard(context),
               ],
             ),
           ),
@@ -234,7 +300,102 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
     );
   }
 
-  Widget _buildSalesKPIs(final BuildContext context, final SalesAnalyticsModel sales) {
+  Widget _buildIndustryModuleCard(final BuildContext context) {
+    final theme = Theme.of(context);
+    final category = ref.watch(selectedBusinessProvider)?.category.toLowerCase() ?? '';
+
+    if (category == 'salon' && _salonSnapshot != null) {
+      final sm = (_salonSnapshot!['salon_metrics'] as Map?) ?? {};
+      final util = (sm['utilization_pct'] as num?)?.toDouble();
+      final noShow = (sm['no_show_rate_pct'] as num?)?.toDouble();
+      final employees = (_salonSnapshot!['employees'] is List)
+          ? (_salonSnapshot!['employees'] as List).whereType<Map>().take(5).toList()
+          : <Map>[];
+      return VyaparSurface(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const VyaparSectionHeader(kicker: 'Salon Module', title: 'Stylist & Appointment Performance'),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (util != null) VyaparStatusBadge(label: 'Utilization ${util.toStringAsFixed(0)}%', color: AppColors.primaryTeal),
+                if (noShow != null) VyaparStatusBadge(label: 'No-Show ${noShow.toStringAsFixed(1)}%', color: noShow >= 15 ? AppColors.danger : AppColors.success),
+              ],
+            ),
+            if (employees.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              ...employees.map(
+                (final e) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(e['name']?.toString() ?? 'Stylist', style: theme.textTheme.bodyMedium),
+                      Text(
+                        CurrencyFormatter.formatPaise((e['revenue_paise'] as num?)?.toInt() ?? 0, showDecimals: false),
+                        style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    final counts = <String, int>{'star': 0, 'plowhorse': 0, 'puzzle': 0, 'dog': 0};
+    for (final item in _menuMatrix) {
+      final q = item['quadrant']?.toString() ?? 'dog';
+      counts[q] = (counts[q] ?? 0) + 1;
+    }
+
+    return VyaparSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          VyaparSectionHeader(
+            kicker: category == 'cafe' ? 'Café Module' : 'Restaurant Module',
+            title: 'Menu Engineering & Stock Alerts',
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              VyaparStatusBadge(label: 'Stars · ${counts['star']}', color: AppColors.success),
+              VyaparStatusBadge(label: 'Plowhorses · ${counts['plowhorse']}', color: AppColors.primaryTeal),
+              VyaparStatusBadge(label: 'Puzzles · ${counts['puzzle']}', color: AppColors.warning),
+              VyaparStatusBadge(label: 'Dogs · ${counts['dog']}', color: AppColors.danger),
+              if (_lowStockCount > 0)
+                VyaparStatusBadge(label: '$_lowStockCount Low Stock', color: AppColors.danger),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSalesKPIs(
+    final BuildContext context,
+    final SalesAnalyticsModel sales,
+    final List<TimeComparisonModel> comparisons,
+  ) {
+    final ordersComp = comparisons
+        .where((final c) =>
+            c.period.toLowerCase().contains('order') &&
+            !c.period.toLowerCase().contains('value'))
+        .firstOrNull;
+    final aovComp = comparisons
+        .where((final c) =>
+            c.period.toLowerCase().contains('aov') ||
+            c.period.toLowerCase().contains('order value'))
+        .firstOrNull;
+
     final kpis = [
       KPICardModel(
         key: 'total_revenue',
@@ -250,7 +411,9 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
         key: 'total_orders',
         label: 'Total Orders',
         value: sales.totalOrders.toString(),
-        growthPercent: sales.totalOrders > 0 ? 0 : null,
+        growthPercent: ordersComp?.changePercent,
+        trend: ordersComp?.trend,
+        comparisonLabel: ordersComp != null ? 'vs previous period' : null,
         icon: Icons.shopping_cart,
         iconColor: AppColors.primaryTeal,
       ),
@@ -258,6 +421,9 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
         key: 'avg_order_value',
         label: 'Avg Order Value',
         value: sales.formattedAverageOrder,
+        growthPercent: aovComp?.changePercent,
+        trend: aovComp?.trend,
+        comparisonLabel: aovComp != null ? 'vs previous period' : null,
         icon: Icons.analytics,
         iconColor: AppColors.warning,
       ),

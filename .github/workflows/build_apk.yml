@@ -28,6 +28,12 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Run static analysis
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run tests
+        run: flutter test test/unit test/widget test/widget_test.dart
+
       - name: Verify Supabase secrets are set
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

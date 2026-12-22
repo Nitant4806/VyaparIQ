@@ -1,5 +1,7 @@
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/errors/failure.dart';
 import '../../data/models/business_model.dart';
@@ -45,9 +47,74 @@ final authVersionProvider = Provider<AuthVersionNotifier>((final ref) {
   return notifier;
 });
 
-// App State Providers
-final themeModeProvider = StateProvider<ThemeMode>((final ref) => ThemeMode.system);
-final localeProvider = StateProvider<Locale>((final ref) => const Locale('en'));
+// Persisted App State Notifiers
+class PersistedThemeModeNotifier extends StateNotifier<ThemeMode> {
+  static const _key = 'vyapariq_theme_mode';
+
+  PersistedThemeModeNotifier() : super(ThemeMode.system) {
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_key);
+      if (saved != null) {
+        final match = ThemeMode.values.where((final m) => m.name == saved).firstOrNull;
+        if (match != null && mounted) state = match;
+      }
+    } on Exception catch (_) {
+      // Keep default theme when storage unavailable (e.g., isolated tests).
+    }
+  }
+
+  Future<void> setThemeMode(final ThemeMode mode) async {
+    state = mode;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_key, mode.name);
+    } on Exception catch (_) {}
+  }
+}
+
+class PersistedLocaleNotifier extends StateNotifier<Locale> {
+  static const _key = 'vyapariq_locale';
+  static const _supported = {'en', 'hi', 'gu'};
+
+  PersistedLocaleNotifier() : super(const Locale('en')) {
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_key);
+      if (saved != null && _supported.contains(saved) && mounted) {
+        state = Locale(saved);
+      }
+    } on Exception catch (_) {
+      // Keep default English locale when storage unavailable.
+    }
+  }
+
+  Future<void> setLocale(final Locale locale) async {
+    if (!_supported.contains(locale.languageCode)) return;
+    state = locale;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_key, locale.languageCode);
+    } on Exception catch (_) {}
+  }
+}
+
+final themeModeProvider =
+    StateNotifierProvider<PersistedThemeModeNotifier, ThemeMode>(
+  (final ref) => PersistedThemeModeNotifier(),
+);
+final localeProvider =
+    StateNotifierProvider<PersistedLocaleNotifier, Locale>(
+  (final ref) => PersistedLocaleNotifier(),
+);
 
 final currentUserProvider = StateProvider<UserModel?>((final ref) => null);
 final currentBusinessProvider = StateProvider<BusinessModel?>((final ref) => null);
@@ -193,9 +260,17 @@ final businessStateProvider = StateNotifierProvider<BusinessStateNotifier, Async
 
 final selectedBusinessProvider = StateProvider<BusinessModel?>((final ref) => null);
 
-// Connectivity Provider
+// Connectivity Provider (backed by connectivity_plus)
 final connectivityProvider = StreamProvider<bool>((final ref) async* {
-  // Would use connectivity_plus to monitor network
-  yield true;
+  final connectivity = Connectivity();
+  try {
+    final initial = await connectivity.checkConnectivity();
+    yield initial.any((final r) => r != ConnectivityResult.none);
+    await for (final results in connectivity.onConnectivityChanged) {
+      yield results.any((final r) => r != ConnectivityResult.none);
+    }
+  } on Exception catch (_) {
+    yield true;
+  }
 });
 
