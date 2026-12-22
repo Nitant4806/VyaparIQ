@@ -783,6 +783,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
     );
   }
 
+  // ignore: unused_element
   Widget _buildResponsiveKpiGrid(
     final BuildContext context,
     final DashboardDataModel data,
