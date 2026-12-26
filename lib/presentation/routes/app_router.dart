@@ -24,6 +24,7 @@ import '../auth/screens/splash_screen.dart';
 import '../providers/app_providers.dart';
 import '../shopkeeper/screens/analytics_screen.dart';
 import '../shopkeeper/screens/business_journey_screen.dart';
+import '../shopkeeper/screens/customers_screen.dart';
 import '../shopkeeper/screens/daily_analytics_screen.dart';
 import '../shopkeeper/screens/home_dashboard.dart';
 import '../shopkeeper/screens/insights_screen.dart';
@@ -217,6 +218,11 @@ final appRouterProvider = Provider<GoRouter>((final ref) {
             pageBuilder: (final context, final state) => _vyaparPage(state, const AnalyticsScreen()),
           ),
           GoRoute(
+            path: '/shopkeeper/customers',
+            name: 'shopkeeper-customers',
+            pageBuilder: (final context, final state) => _vyaparPage(state, const CustomersScreen()),
+          ),
+          GoRoute(
             path: '/shopkeeper/reports',
             name: 'shopkeeper-reports',
             pageBuilder: (final context, final state) => _vyaparPage(state, const ReportsScreen()),
@@ -374,6 +380,7 @@ class ShopkeeperShell extends ConsumerWidget {
     final items = [
       _NavItem(label: l10n.t('home'), icon: Icons.home_outlined, activeIcon: Icons.home_rounded),
       _NavItem(label: l10n.t('analytics'), icon: Icons.analytics_outlined, activeIcon: Icons.analytics_rounded),
+      _NavItem(label: l10n.t('customers'), icon: Icons.people_outline_rounded, activeIcon: Icons.people_rounded),
       _NavItem(label: l10n.t('reports'), icon: Icons.description_outlined, activeIcon: Icons.description_rounded),
       _NavItem(label: l10n.t('insights'), icon: Icons.lightbulb_outline_rounded, activeIcon: Icons.lightbulb_rounded),
       _NavItem(label: l10n.t('profile'), icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded),
@@ -423,9 +430,10 @@ class ShopkeeperShell extends ConsumerWidget {
         location.startsWith('/shopkeeper/targets')) {
       return 1;
     }
-    if (location.startsWith('/shopkeeper/reports')) return 2;
-    if (location.startsWith('/shopkeeper/insights') || location.startsWith('/shopkeeper/recommendations')) return 3;
-    if (location.startsWith('/shopkeeper/profile') || location.startsWith('/shopkeeper/business-journey')) return 4;
+    if (location.startsWith('/shopkeeper/customers')) return 2;
+    if (location.startsWith('/shopkeeper/reports')) return 3;
+    if (location.startsWith('/shopkeeper/insights') || location.startsWith('/shopkeeper/recommendations')) return 4;
+    if (location.startsWith('/shopkeeper/profile') || location.startsWith('/shopkeeper/business-journey')) return 5;
     return 0;
   }
 
@@ -436,10 +444,12 @@ class ShopkeeperShell extends ConsumerWidget {
       case 1:
         context.go('/shopkeeper/analytics');
       case 2:
-        context.go('/shopkeeper/reports');
+        context.go('/shopkeeper/customers');
       case 3:
-        context.go('/shopkeeper/insights');
+        context.go('/shopkeeper/reports');
       case 4:
+        context.go('/shopkeeper/insights');
+      case 5:
         context.go('/shopkeeper/profile');
     }
   }
@@ -492,37 +502,43 @@ class _VyaparBottomNavBar extends StatelessWidget {
                 return Expanded(
                   child: InkWell(
                     onTap: () => onTap(i),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          padding: EdgeInsets.symmetric(
-                            horizontal: isCompactMobile ? 10 : 14,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: selected ? activeColor.withValues(alpha: 0.13) : Colors.transparent,
-                            borderRadius: BorderRadius.circular(AppDimensions.radiusFull),
-                          ),
-                          child: Icon(
-                            selected ? item.activeIcon : item.icon,
-                            size: isCompactMobile ? 20 : 21,
-                            color: selected ? activeColor : theme.colorScheme.onSurfaceVariant,
-                          ),
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: isCompactMobile || items.length > 5 ? 8 : 14,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: selected ? activeColor.withValues(alpha: 0.13) : Colors.transparent,
+                                borderRadius: BorderRadius.circular(AppDimensions.radiusFull),
+                              ),
+                              child: Icon(
+                                selected ? item.activeIcon : item.icon,
+                                size: isCompactMobile ? 20 : 21,
+                                color: selected ? activeColor : theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              item.label,
+                              style: AppTextStyles.labelSmall.copyWith(
+                                fontSize: isCompactMobile ? 10 : 10.5,
+                                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                                color: selected ? activeColor : theme.colorScheme.onSurfaceVariant,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          item.label,
-                          style: AppTextStyles.labelSmall.copyWith(
-                            fontSize: isCompactMobile ? 10 : 10.5,
-                            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                            color: selected ? activeColor : theme.colorScheme.onSurfaceVariant,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 );

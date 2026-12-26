@@ -1,0 +1,11 @@
+product_name,category,selling_price_paise,unit_cost_paise,status
+Cappuccino (M),Coffee,16000,3800,active
+Iced Latte (L),Cold Coffee,21000,5200,active
+Cold Brew Classic,Cold Coffee,19000,4100,active
+Espresso Double Shot,Coffee,13000,2600,active
+Masala Chai Pot,Tea,11000,2200,active
+Belgian Chocolate Shake,Beverages,24000,6800,active
+Butter Croissant,Bakery,14000,4800,active
+Paneer Grilled Sandwich,Food,22000,7200,active
+Blueberry Muffin,Bakery,15000,5100,active
+Extra Espresso Shot,Add-ons,5000,900,active

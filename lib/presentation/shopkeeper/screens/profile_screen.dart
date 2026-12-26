@@ -371,26 +371,93 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             ),
             if (checkInUrl != null) ...[
               const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: checkInUrl));
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('QR check-in link copied to clipboard.'),
-                        backgroundColor: AppColors.success,
-                      ),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.copy, size: 16),
-                label: const Text('Copy Check-In Link'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: checkInUrl));
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('QR check-in link copied to clipboard.'),
+                            backgroundColor: AppColors.success,
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.copy, size: 16),
+                    label: const Text('Copy Link'),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: () => context.go('/shopkeeper/customers'),
+                    icon: const Icon(Icons.people_outline_rounded, size: 16),
+                    label: const Text('Customer CRM'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => _confirmRotateQr(context, business.id),
+                    icon: const Icon(Icons.refresh_rounded, size: 16, color: AppColors.warning),
+                    label: const Text('Rotate QR', style: TextStyle(color: AppColors.warning)),
+                  ),
+                ],
               ),
             ],
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _confirmRotateQr(final BuildContext context, final String businessId) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (final dialogCtx) => AlertDialog(
+        title: const Text('Rotate QR Check-In Code?'),
+        content: const Text(
+          'Rotating issues a new QR link and immediately invalidates the old printed QR poster. Use this if a poster was copied or misused.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.warning),
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            child: const Text('Rotate QR'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      final res = await Supabase.instance.client.rpc(
+        'rotate_business_qr_token_rpc',
+        params: {'p_business_id': businessId},
+      );
+      if (res is Map<String, dynamic> && res['qr_token'] is String && mounted) {
+        setState(() {
+          _qrToken = res['qr_token'] as String;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('New QR code issued. Remember to reprint your counter poster.'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      }
+    } on Exception catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not rotate QR code: $e'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    }
   }
 
   Widget _buildMiniStat(final String label, final String value) {

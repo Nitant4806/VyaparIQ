@@ -1,0 +1,11 @@
+expense_category,expense_date,amount_paise,notes
+Rent,2026-11-30,4500000,Monthly shop rent
+Salaries,2026-12-02,6200000,Kitchen & service staff payroll
+Raw Materials,2026-12-03,3800000,"Vegetables, grains & dairy restock"
+Raw Materials,2026-12-13,2900000,"Spices, oil & paneer supplier bill"
+Raw Materials,2026-12-21,2600000,Fresh produce & dairy week 4
+Electricity,2026-12-07,1150000,Torrent Power monthly bill
+Gas,2026-12-11,680000,Commercial LPG cylinders
+Packaging,2026-12-15,420000,Takeaway containers & bags
+Marketing,2026-12-17,550000,Instagram & Zomato ads
+Maintenance,2026-12-19,240000,Kitchen exhaust servicing

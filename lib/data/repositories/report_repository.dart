@@ -41,6 +41,11 @@ abstract class ReportRepository {
   });
   Future<Result<RecommendationModel>> createRecommendation(final RecommendationModel recommendation);
   Future<Result<RecommendationModel>> updateRecommendation(final String id, final Map<String, dynamic> updates);
+  Future<Result<RecommendationModel>> updateRecommendationAction({
+    required final String id,
+    required final String status,
+    final String? note,
+  });
 }
 
 class ReportRepositoryImpl implements ReportRepository {
@@ -139,30 +144,14 @@ class ReportRepositoryImpl implements ReportRepository {
       final user = _client.auth.currentUser;
       if (user == null) throw const SessionExpiredException();
 
-      Map<String, dynamic>? response;
-      try {
-        final rpcRes = await _client.rpc('publish_report_rpc', params: {'p_report_id': id});
-        if (rpcRes is Map<String, dynamic>) {
-          response = rpcRes;
-        }
-      } on PostgrestException catch (_) {
-        // Fallback when running against baseline schema before Migration 4
+      final rpcRes = await _client.rpc('publish_report_rpc', params: {'p_report_id': id});
+      if (rpcRes is! Map<String, dynamic>) {
+        throw const ServerException('publish_report_rpc returned an unexpected response.');
       }
 
-      response ??= await _client
-          .from('reports')
-          .update({
-            'status': 'published',
-            'published_at': DateTime.now().toIso8601String(),
-            'updated_at': DateTime.now().toIso8601String(),
-          })
-          .eq('id', id)
-          .select()
-          .single();
+      await _createReportNotification(rpcRes['business_id'] as String, rpcRes['id'] as String);
 
-      await _createReportNotification(response['business_id'] as String, response['id'] as String);
-
-      return _mapReportJson(response);
+      return _mapReportJson(rpcRes);
     });
   }
 
@@ -417,6 +406,33 @@ class ReportRepositoryImpl implements ReportRepository {
           .single();
 
       return _mapRecommendationJson(response);
+    });
+  }
+
+  @override
+  Future<Result<RecommendationModel>> updateRecommendationAction({
+    required final String id,
+    required final String status,
+    final String? note,
+  }) async {
+    return runCatching(() async {
+      final user = _client.auth.currentUser;
+      if (user == null) throw const SessionExpiredException();
+
+      final rpcRes = await _client.rpc(
+        'update_recommendation_action_rpc',
+        params: {
+          'p_recommendation_id': id,
+          'p_new_status': status,
+          if (note != null && note.trim().isNotEmpty) 'p_note': note.trim(),
+        },
+      );
+
+      if (rpcRes is! Map<String, dynamic>) {
+        throw const ServerException('Unexpected response updating recommendation action.');
+      }
+
+      return _mapRecommendationJson(rpcRes);
     });
   }
   

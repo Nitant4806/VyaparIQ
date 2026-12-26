@@ -13,6 +13,7 @@ import '../../../../presentation/shared/widgets/common_components.dart';
 import '../../../../presentation/shared/widgets/error_states.dart';
 import '../../../../presentation/shared/widgets/loading_states.dart';
 import '../../../../presentation/shared/widgets/vyapar_components.dart';
+import '../widgets/recommendation_action_bar.dart';
 
 class InsightsScreen extends ConsumerStatefulWidget {
   const InsightsScreen({super.key});
@@ -403,6 +404,8 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                         style: theme.textTheme.bodySmall?.copyWith(color: AppColors.success),
                       ),
                     ],
+                    const SizedBox(height: 10),
+                    RecommendationActionBar(recommendation: rec),
                   ],
                 ),
               );

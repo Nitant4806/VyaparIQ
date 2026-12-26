@@ -67,10 +67,11 @@ class AdminDashboardStateNotifier extends StateNotifier<AsyncValue<AdminDashboar
         categoryBreakdown[b.category] = (categoryBreakdown[b.category] ?? 0) + 1;
       }
 
-      // Compute MRR, churn rate, and 7-day data submission compliance
+      // Compute MRR, churn rate, 7-day compliance & per-business Data Health
       var mrrPaise = 0;
       var churnRatePercent = 0.0;
       var complianceRatePercent = 0.0;
+      var dataHealthRows = <BusinessDataHealth>[];
       try {
         final client = Supabase.instance.client;
         final subRows = await client
@@ -105,18 +106,49 @@ class AdminDashboardStateNotifier extends StateNotifier<AsyncValue<AdminDashboar
               .first;
           final sumRows = await client
               .from('daily_summaries')
-              .select('business_id')
+              .select('business_id, summary_date')
               .gte('summary_date', cutoff);
-          final compliantBizIds = sumRows
-              .map((final r) => r['business_id']?.toString())
-              .whereType<String>()
-              .toSet();
-          final activeIds = businesses
-              .where((final b) => b.isActive)
-              .map((final b) => b.id)
-              .toSet();
-          final compliantCount = compliantBizIds.intersection(activeIds).length;
-          complianceRatePercent = (compliantCount / activeIds.length) * 100;
+          final datesByBiz = <String, Set<String>>{};
+          final latestDateByBiz = <String, String>{};
+          for (final r in sumRows) {
+            final bid = r['business_id']?.toString();
+            final dt = r['summary_date']?.toString();
+            if (bid == null || dt == null) continue;
+            datesByBiz.putIfAbsent(bid, () => <String>{}).add(dt);
+            final prev = latestDateByBiz[bid];
+            if (prev == null || dt.compareTo(prev) > 0) {
+              latestDateByBiz[bid] = dt;
+            }
+          }
+          final failedByBiz = <String, int>{};
+          for (final imp in recentImports) {
+            if (imp.isFailed) {
+              failedByBiz[imp.businessId] = (failedByBiz[imp.businessId] ?? 0) + 1;
+            }
+          }
+          final activeBusinesses = businesses.where((final b) => b.isActive).toList();
+          final compliantCount = activeBusinesses
+              .where((final b) => (datesByBiz[b.id]?.isNotEmpty ?? false))
+              .length;
+          complianceRatePercent = (compliantCount / activeBusinesses.length) * 100;
+
+          dataHealthRows = activeBusinesses
+              .map(
+                (final b) => BusinessDataHealth(
+                  businessId: b.id,
+                  businessName: b.businessName,
+                  category: b.category,
+                  daysUploaded7d: datesByBiz[b.id]?.length ?? 0,
+                  lastSummaryDate: latestDateByBiz[b.id],
+                  failedImportsCount: failedByBiz[b.id] ?? 0,
+                ),
+              )
+              .toList()
+            ..sort((final a, final b) {
+              final byDays = a.daysUploaded7d.compareTo(b.daysUploaded7d);
+              if (byDays != 0) return byDays;
+              return b.failedImportsCount.compareTo(a.failedImportsCount);
+            });
         }
       } on Exception catch (e) {
         debugPrint('AdminDashboard SaaS metrics load warning: $e');
@@ -133,6 +165,7 @@ class AdminDashboardStateNotifier extends StateNotifier<AsyncValue<AdminDashboar
         churnRatePercent: churnRatePercent,
         complianceRatePercent: complianceRatePercent,
         categoryBreakdown: categoryBreakdown,
+        dataHealthRows: dataHealthRows,
         recentBusinesses: businesses.take(5).toList(),
         recentImports: recentImports,
         recentActivity: recentActivity,
@@ -141,6 +174,24 @@ class AdminDashboardStateNotifier extends StateNotifier<AsyncValue<AdminDashboar
       state = AsyncValue.error(e, stack);
     }
   }
+}
+
+class BusinessDataHealth {
+  final String businessId;
+  final String businessName;
+  final String category;
+  final int daysUploaded7d;
+  final String? lastSummaryDate;
+  final int failedImportsCount;
+
+  const BusinessDataHealth({
+    required this.businessId,
+    required this.businessName,
+    required this.category,
+    required this.daysUploaded7d,
+    this.lastSummaryDate,
+    this.failedImportsCount = 0,
+  });
 }
 
 class AdminDashboardData {
@@ -154,6 +205,7 @@ class AdminDashboardData {
   final double churnRatePercent;
   final double complianceRatePercent;
   final Map<String, int> categoryBreakdown;
+  final List<BusinessDataHealth> dataHealthRows;
   final List<BusinessModel> recentBusinesses;
   final List<DataImportModel> recentImports;
   final List<AuditLogModel> recentActivity;
@@ -169,6 +221,7 @@ class AdminDashboardData {
     this.churnRatePercent = 0.0,
     this.complianceRatePercent = 0.0,
     this.categoryBreakdown = const {},
+    this.dataHealthRows = const [],
     required this.recentBusinesses,
     required this.recentImports,
     required this.recentActivity,

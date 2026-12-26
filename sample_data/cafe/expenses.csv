@@ -1,0 +1,11 @@
+expense_category,expense_date,amount_paise,notes
+Rent,2026-11-29,3200000,Monthly cafe lease
+Salaries,2026-12-01,3900000,Baristas & floor staff
+Raw Materials,2026-12-04,1850000,Coffee beans & syrups
+Raw Materials,2026-12-12,1120000,"Milk, cream & bakery stock"
+Raw Materials,2026-12-22,1240000,Fresh dairy & snacks restock
+Electricity,2026-12-08,890000,Monthly AC & espresso power
+Internet,2026-12-06,120000,Customer Wi-Fi fiber plan
+Packaging,2026-12-14,360000,"Cups, lids & paper sleeves"
+Marketing,2026-12-18,450000,Local college promo & reels
+Software,2026-12-16,99900,POS & VyaparIQ subscription

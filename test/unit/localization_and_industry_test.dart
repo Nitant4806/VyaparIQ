@@ -16,6 +16,11 @@ void main() {
       expect(gu.t('home'), isNot('Home'));
       expect(unknown.t('home'), 'Home');
       expect(en.t('todays_revenue'), "Today's Revenue");
+      for (final key in ['customers', 'customer_intelligence', 'repeat_rate', 'rec_start', 'rec_complete', 'rec_decline']) {
+        expect(en.t(key), isNot(key));
+        expect(hi.t(key), isNot(key));
+        expect(gu.t(key), isNot(key));
+      }
     });
   });
 

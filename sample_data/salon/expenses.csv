@@ -1,0 +1,10 @@
+expense_category,expense_date,amount_paise,notes
+Rent,2026-11-28,3800000,Monthly salon studio rent
+Salaries,2026-12-02,5400000,Stylists & reception payroll
+Raw Materials,2026-12-05,2100000,"Loreal color, keratin & serums"
+Raw Materials,2026-12-18,1350000,Skin care & disposable kits
+Electricity,2026-12-09,760000,Monthly power bill
+Internet,2026-12-07,95000,Broadband line
+Marketing,2026-12-15,620000,Google Maps & Instagram ads
+Maintenance,2026-12-20,180000,Chair & steamer maintenance
+Software,2026-12-16,99900,Booking & VyaparIQ plan

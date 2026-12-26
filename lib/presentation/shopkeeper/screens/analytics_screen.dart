@@ -267,6 +267,14 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                   const SizedBox(height: AppDimensions.spacingMd),
                   _buildRevenueTrendChart(context, sales),
                   const SizedBox(height: AppDimensions.spacingMd),
+                  if (sales.weekdayComparison.isNotEmpty) ...[
+                    _buildWeekdayChart(context, sales.weekdayComparison),
+                    const SizedBox(height: AppDimensions.spacingMd),
+                  ],
+                  if (sales.paymentMethodBreakdown.isNotEmpty) ...[
+                    _buildPaymentMixBar(context, sales.paymentMethodBreakdown),
+                    const SizedBox(height: AppDimensions.spacingMd),
+                  ],
                 ],
 
                 // Period-over-Period Comparison (Current vs Previous)
@@ -285,7 +293,11 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                 if (profitability != null &&
                     (profitability.hasSufficientCostData ||
                         profitability.operatingExpenses.isNotEmpty)) ...[
-                  _buildProfitability(context, profitability),
+                  _buildProfitability(
+                    context,
+                    profitability,
+                    netSalesPaise: sales?.netSalesPaise ?? 0,
+                  ),
                   const SizedBox(height: AppDimensions.spacingMd),
                 ],
 
@@ -640,18 +652,79 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
               ),
             
             if (product.topProducts.isNotEmpty) ...[
-              Text('Best Selling', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-              const SizedBox(height: AppDimensions.spacingSm),
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: product.topProducts.length > 5 ? 5 : product.topProducts.length,
-                separatorBuilder: (final _, final __) => const SizedBox(height: 8),
-                itemBuilder: (final context, final index) {
-                  final p = product.topProducts[index];
-                  return _ProductTile(product: p, rank: index + 1);
-                },
-              ),
+              Builder(builder: (final ctx) {
+                final topFive = product.topProducts.take(5).toList();
+                final maxRev = topFive
+                    .map((final p) => p.revenuePaise)
+                    .fold<int>(1, (final a, final b) => b > a ? b : a);
+                final topTwoRev = topFive
+                    .take(2)
+                    .fold<int>(0, (final s, final p) => s + p.revenuePaise);
+                final topTwoShare = product.totalRevenuePaise > 0
+                    ? (topTwoRev / product.totalRevenuePaise) * 100
+                    : 0.0;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Best Selling (Revenue Share)',
+                            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        if (product.totalRevenuePaise > 0 && topFive.length >= 2)
+                          VyaparStatusBadge(
+                            label: 'Top 2 = ${topTwoShare.toStringAsFixed(0)}%',
+                            color: AppColors.primaryTeal,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: AppDimensions.spacingSm),
+                    ...topFive.asMap().entries.map((final entry) {
+                      final p = entry.value;
+                      final ratio = (p.revenuePaise / maxRev).clamp(0.0, 1.0);
+                      final sharePct = product.totalRevenuePaise > 0
+                          ? (p.revenuePaise / product.totalRevenuePaise) * 100
+                          : 0.0;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _ProductTile(product: p, rank: entry.key + 1),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(4),
+                                    child: LinearProgressIndicator(
+                                      value: ratio,
+                                      minHeight: 6,
+                                      backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                                      color: AppColors.primaryTeal,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '${sharePct.toStringAsFixed(1)}%',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
+                );
+              }),
               const SizedBox(height: AppDimensions.spacingMd),
             ],
             
@@ -675,8 +748,123 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
     );
   }
 
-  Widget _buildProfitability(final BuildContext context, final ProfitabilityAnalyticsModel profitability) {
+  Widget _buildWeekdayChart(
+    final BuildContext context,
+    final Map<String, int> weekdayData,
+  ) {
     final theme = Theme.of(context);
+    return VyaparSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Sales by Day of Week (₹)',
+            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Spot slow weekdays vs weekend peaks',
+            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: AppDimensions.spacingMd),
+          BarChartWidget(
+            data: weekdayData,
+            title: '',
+            height: 200,
+            barColor: AppColors.accentViolet,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPaymentMixBar(
+    final BuildContext context,
+    final Map<String, int> paymentMix,
+  ) {
+    final theme = Theme.of(context);
+    final total = paymentMix.values.fold<int>(0, (final s, final v) => s + v);
+    if (total <= 0) return const SizedBox.shrink();
+
+    const palette = [
+      AppColors.primaryTeal,
+      AppColors.accentViolet,
+      AppColors.success,
+      AppColors.warning,
+      AppColors.info,
+    ];
+    final entries = paymentMix.entries.toList()
+      ..sort((final a, final b) => b.value.compareTo(a.value));
+
+    return VyaparSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Payment Method Mix',
+            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: SizedBox(
+              height: 14,
+              child: Row(
+                children: entries.asMap().entries.map((final item) {
+                  final flex = ((item.value.value / total) * 1000).round().clamp(1, 1000);
+                  return Expanded(
+                    flex: flex,
+                    child: Container(color: palette[item.key % palette.length]),
+                  );
+                }).toList(),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 14,
+            runSpacing: 6,
+            children: entries.asMap().entries.map((final item) {
+              final pct = (item.value.value / total) * 100;
+              final color = palette[item.key % palette.length];
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${item.value.key.toUpperCase()} ${pct.toStringAsFixed(0)}% (${CurrencyFormatter.formatPaiseCompact(item.value.value)})',
+                    style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ],
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProfitability(
+    final BuildContext context,
+    final ProfitabilityAnalyticsModel profitability, {
+    final int netSalesPaise = 0,
+  }) {
+    final theme = Theme.of(context);
+    final category = ref.watch(selectedBusinessProvider)?.category.toLowerCase() ?? '';
+    final isFoodBiz = category == 'restaurant' || category == 'cafe';
+    final totalExpenses = profitability.operatingExpenses.values
+        .fold<int>(0, (final s, final v) => s + v);
+    final expenseRatio = netSalesPaise > 0 ? (totalExpenses / netSalesPaise) * 100 : null;
+    final sortedExpenses = profitability.operatingExpenses.entries.toList()
+      ..sort((final a, final b) => b.value.compareTo(a.value));
+    final maxExp = sortedExpenses.isNotEmpty
+        ? (sortedExpenses.first.value > 0 ? sortedExpenses.first.value : 1)
+        : 1;
 
     return Card(
       child: Padding(
@@ -687,7 +875,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Profitability Analysis', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
+                Text('Profitability & Expenses', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
                 if (!profitability.hasSufficientCostData)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -696,7 +884,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                       borderRadius: BorderRadius.circular(AppDimensions.radiusSm),
                     ),
                     child: const Text(
-                      'Limited cost data',
+                      'Limited cost data (est.)',
                       style: TextStyle(fontSize: 10, color: AppColors.warning, fontWeight: FontWeight.w600),
                     ),
                   ),
@@ -720,11 +908,24 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                 const SizedBox(height: AppDimensions.spacingMd),
                 Row(
                   children: [
-                    Expanded(child: _ProfitMetric(label: 'COGS %', value: '${profitability.foodCostPercent!.toStringAsFixed(1)}%', color: AppColors.warning)),
+                    Expanded(child: _ProfitMetric(label: isFoodBiz ? 'Food Cost %' : 'COGS %', value: '${profitability.foodCostPercent!.toStringAsFixed(1)}%', color: AppColors.warning)),
                     if (profitability.operatingMarginPercent != null)
                       Expanded(child: _ProfitMetric(label: 'Operating Margin', value: '${profitability.operatingMarginPercent!.toStringAsFixed(1)}%', color: AppColors.info)),
                   ],
                 ),
+                if (isFoodBiz) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    profitability.foodCostPercent! > 35
+                        ? 'Above typical 28–35% benchmark — review portion sizes, wastage, or supplier costs.'
+                        : 'Within or below the typical 28–35% restaurant food-cost benchmark.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: profitability.foodCostPercent! > 35
+                          ? AppColors.warning
+                          : AppColors.success,
+                    ),
+                  ),
+                ],
               ],
             ],
             
@@ -733,17 +934,46 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
               _ProfitMetric(label: 'Est. Operating Profit', value: CurrencyFormatter.formatPaise(profitability.estimatedOperatingProfitPaise!), color: profitability.estimatedOperatingProfitPaise! >= 0 ? AppColors.success : AppColors.danger),
             ],
             
-            if (profitability.operatingExpenses.isNotEmpty) ...[
+            if (sortedExpenses.isNotEmpty) ...[
               const SizedBox(height: AppDimensions.spacingMd),
-              Text('Operating Expenses', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Operating Expenses', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                  ),
+                  if (expenseRatio != null)
+                    VyaparStatusBadge(
+                      label: '${expenseRatio.toStringAsFixed(1)}% of rev',
+                      color: expenseRatio >= 45 ? AppColors.warning : AppColors.info,
+                    ),
+                ],
+              ),
               const SizedBox(height: AppDimensions.spacingSm),
-              ...profitability.operatingExpenses.entries.map((final e) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              ...sortedExpenses.map((final e) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(e.key, style: theme.textTheme.bodyMedium),
-                    Text(CurrencyFormatter.formatPaise(e.value), style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(e.key, style: theme.textTheme.bodyMedium),
+                        Text(
+                          CurrencyFormatter.formatPaise(e.value),
+                          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: (e.value / maxExp).clamp(0.0, 1.0),
+                        minHeight: 6,
+                        backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                        color: AppColors.danger.withValues(alpha: 0.8),
+                      ),
+                    ),
                   ],
                 ),
               )),

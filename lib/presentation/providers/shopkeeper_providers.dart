@@ -547,6 +547,32 @@ class RecommendationsStateNotifier extends StateNotifier<AsyncValue<Recommendati
       state = AsyncValue.error(e, stack);
     }
   }
+
+  Future<Result<RecommendationModel>> updateRecommendationStatus({
+    required final String recommendationId,
+    required final String newStatus,
+    final String? note,
+  }) async {
+    final result = await _reportRepository.updateRecommendationAction(
+      id: recommendationId,
+      status: newStatus,
+      note: note,
+    );
+
+    result.fold(
+      (final _) {},
+      (final updated) {
+        final current = state.valueOrNull;
+        if (current != null) {
+          final nextList = current.recommendations
+              .map((final r) => r.id == recommendationId ? updated : r)
+              .toList();
+          state = AsyncValue.data(current.copyWith(recommendations: nextList));
+        }
+      },
+    );
+    return result;
+  }
 }
 
 class RecommendationsState {

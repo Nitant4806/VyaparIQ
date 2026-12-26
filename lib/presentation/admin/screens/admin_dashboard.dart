@@ -163,6 +163,51 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                     ),
                   ],
 
+                  if (data.dataHealthRows.isNotEmpty) ...[
+                    const SizedBox(height: AppDimensions.spacingLg),
+                    const VyaparSectionHeader(
+                      kicker: 'Data Health (Last 7 Days)',
+                      title: 'Client Upload Compliance',
+                      subtitle: 'Businesses needing reminders appear at the top',
+                    ),
+                    const SizedBox(height: AppDimensions.spacingSm),
+                    ...data.dataHealthRows.take(6).map((final h) {
+                      final color = h.daysUploaded7d >= 5
+                          ? AppColors.success
+                          : (h.daysUploaded7d >= 1 ? AppColors.warning : AppColors.danger);
+                      return VyaparSurface(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        topAccentColor: color,
+                        onTap: () => context.go('/admin/businesses/${h.businessId}/data-upload'),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    h.businessName,
+                                    style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                                  ),
+                                  Text(
+                                    '${h.category.toUpperCase()} • Last sync: ${h.lastSummaryDate ?? 'None'}'
+                                    '${h.failedImportsCount > 0 ? ' • ${h.failedImportsCount} failed' : ''}',
+                                    style: Theme.of(context).textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            VyaparStatusBadge(
+                              label: '${h.daysUploaded7d}/7d',
+                              color: color,
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
+
                   if (data.recentImports.isNotEmpty) ...[
                     const SizedBox(height: AppDimensions.spacingLg),
                     VyaparSectionHeader(

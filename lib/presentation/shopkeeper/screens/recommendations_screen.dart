@@ -9,6 +9,7 @@ import '../../../../presentation/providers/shopkeeper_providers.dart';
 import '../../../../presentation/shared/widgets/common_components.dart';
 import '../../../../presentation/shared/widgets/error_states.dart';
 import '../../../../presentation/shared/widgets/loading_states.dart';
+import '../widgets/recommendation_action_bar.dart';
 
 class RecommendationsScreen extends ConsumerStatefulWidget {
   const RecommendationsScreen({super.key});
@@ -139,14 +140,23 @@ class _RecommendationsScreenState extends ConsumerState<RecommendationsScreen> {
         separatorBuilder: (final _, final __) => const SizedBox(height: AppDimensions.spacingMd),
         itemBuilder: (final context, final index) {
           final rec = recommendations[index];
-          return RecommendationCard(
-            title: rec.title,
-            description: rec.description,
-            priority: rec.priority,
-            status: rec.status,
-            successMetric: rec.successMetric,
-            startDate: rec.startDate,
-            endDate: rec.endDate,
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              RecommendationCard(
+                title: rec.title,
+                description: rec.description,
+                priority: rec.priority,
+                status: rec.status,
+                successMetric: rec.successMetric,
+                startDate: rec.startDate,
+                endDate: rec.endDate,
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: RecommendationActionBar(recommendation: rec),
+              ),
+            ],
           );
         },
       ),

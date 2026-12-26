@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -10,6 +8,7 @@ import '../../../../core/constants/colors.dart';
 import '../../../../core/constants/dimensions.dart';
 import '../../../../core/utils/extensions.dart';
 import '../../../../data/models/report_model.dart';
+import '../../../../data/services/report_pdf_builder.dart';
 import '../../../../presentation/providers/app_providers.dart';
 import '../../../../presentation/providers/shopkeeper_providers.dart';
 import '../../../../presentation/shared/widgets/chart_widgets.dart';
@@ -648,8 +647,8 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
 
     await result.fold(
       (final _) async {
-        // Zero-cost local PDF fallback using package:pdf + package:printing
-        await _generateLocalPdf(business.businessName, _report!);
+        // Branded local PDF renderer with bundled Noto Sans fonts (₹, Hindi, Gujarati)
+        await _generateLocalPdf(business.businessName, business.category, _report!);
       },
       (final path) async {
         if (mounted) {
@@ -661,71 +660,29 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
     );
   }
 
-  Future<void> _generateLocalPdf(final String businessName, final ReportModel report) async {
-    final doc = pw.Document();
-    final content = report.content;
+  Future<void> _generateLocalPdf(
+    final String businessName,
+    final String businessCategory,
+    final ReportModel report,
+  ) async {
+    final content = report.content ??
+        const ReportContentModel(
+          kpis: [],
+          charts: [],
+          insights: [],
+          recommendations: [],
+        );
 
-    doc.addPage(
-      pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        build: (final pw.Context ctx) => [
-          pw.Header(
-            level: 0,
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text('VyaparIQ — Intelligence for Every Business',
-                    style: pw.TextStyle(fontSize: 10, color: PdfColors.teal700, fontWeight: pw.FontWeight.bold)),
-                pw.SizedBox(height: 4),
-                pw.Text(businessName, style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold)),
-                pw.Text('${report.reportName} (${report.periodLabel})',
-                    style: const pw.TextStyle(fontSize: 13, color: PdfColors.grey700)),
-              ],
-            ),
-          ),
-          if (content?.executiveSummary != null && content!.executiveSummary!.isNotEmpty) ...[
-            pw.SizedBox(height: 12),
-            pw.Text('Executive Summary', style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold)),
-            pw.SizedBox(height: 4),
-            pw.Text(content.executiveSummary!),
-          ],
-          if (content != null && content.kpis.isNotEmpty) ...[
-            pw.SizedBox(height: 16),
-            pw.Text('Key Performance Indicators', style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold)),
-            pw.SizedBox(height: 6),
-            pw.TableHelper.fromTextArray(
-              headers: ['Metric', 'Value', 'Comparison'],
-              data: content.kpis
-                  .map((final k) => [k.label, k.value, k.comparisonValue ?? '-'])
-                  .toList(),
-            ),
-          ],
-          if (content != null && content.insights.isNotEmpty) ...[
-            pw.SizedBox(height: 16),
-            pw.Text('Business Insights', style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold)),
-            pw.SizedBox(height: 6),
-            ...content.insights.map((final i) => pw.Bullet(text: '${i.title}: ${i.description}')),
-          ],
-          if (content != null && content.recommendations.isNotEmpty) ...[
-            pw.SizedBox(height: 16),
-            pw.Text('Recommendations', style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold)),
-            pw.SizedBox(height: 6),
-            ...content.recommendations
-                .map((final r) => pw.Bullet(text: '[${r.priority.toUpperCase()}] ${r.title}: ${r.description}')),
-          ],
-          if (content?.methodology != null && content!.methodology!.isNotEmpty) ...[
-            pw.SizedBox(height: 16),
-            pw.Text('Methodology & Limitations', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
-            pw.Text(content.methodology!),
-            if (content.dataLimitations != null) pw.Text(content.dataLimitations!),
-          ],
-        ],
-      ),
+    final bytes = await ReportPdfBuilder.buildReportPdf(
+      businessName: businessName,
+      businessCategory: businessCategory,
+      report: report,
+      content: content,
     );
 
     await Printing.layoutPdf(
       name: '${businessName}_${report.reportName}.pdf',
-      onLayout: (final format) async => doc.save(),
+      onLayout: (final format) async => bytes,
     );
   }
 }

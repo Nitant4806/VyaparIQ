@@ -104,22 +104,19 @@ class NotificationServiceImpl implements NotificationService {
       final targetUserId = userId ?? _client.auth.currentUser?.id;
       if (targetUserId == null) throw const SessionExpiredException();
       
-      var query = _client
+      var filterQuery = _client
           .from('notifications')
           .select()
           .eq('user_id', targetUserId);
       
       if (unreadOnly == true) {
-        query = query.isFilter('read_at', null);
+        filterQuery = filterQuery.isFilter('read_at', null);
       }
       
-      query = query.order('created_at', ascending: false) as dynamic;
-      
-      if (limit != null) {
-        query = query.limit(limit) as dynamic;
-      }
-      
-      final response = await query;
+      final orderedQuery = filterQuery.order('created_at', ascending: false);
+      final response = limit != null
+          ? await orderedQuery.limit(limit)
+          : await orderedQuery;
       return response.map(_mapNotificationJson).toList();
     });
   }
