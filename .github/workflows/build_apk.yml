@@ -18,11 +18,11 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install pytest
-        run: pip install pytest
+      - name: Install dependencies
+        run: pip install -r backend/requirements.txt
 
       - name: Run backend & migration tests
-        run: pytest backend/tests -q
+        run: python -m pytest backend/tests -q
 
   build-apk:
     runs-on: ubuntu-latest
