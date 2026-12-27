@@ -32,18 +32,65 @@ jobs:
         run: |
           flutter build ios --config-only --release --no-codesign
           python3 - << 'EOF'
+          import re
+
           p = 'ios/Podfile'
           with open(p, 'r') as f:
               text = f.read()
-          snippet = "    target.build_configurations.each do |config|\n      config.build_settings['CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES'] = 'YES'\n    end\n"
+
+          # Use static frameworks linkage for Firebase + Flutter compatibility on Xcode 16
+          text = re.sub(
+              r'^([ \t]*)use_frameworks!\s*$',
+              r'\1use_frameworks! :linkage => :static',
+              text,
+              flags=re.MULTILINE,
+          )
+
+          # Inject CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES inside existing post_install
+          # regardless of indentation (never create a duplicate post_install block).
+          snippet = (
+              "\n    target.build_configurations.each do |config|\n"
+              "      config.build_settings['CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES'] = 'YES'\n"
+              "    end\n"
+          )
           if 'CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES' not in text:
-              target_line = '    flutter_additional_ios_build_settings(target)\n'
-              if target_line in text:
-                  text = text.replace(target_line, target_line + snippet)
-              else:
-                  text += "\npost_install do |installer|\n  installer.pods_project.targets.each do |target|\n" + snippet + "  end\nend\n"
-              with open(p, 'w') as f:
-                  f.write(text)
+              new_text, count = re.subn(
+                  r'([ \t]*flutter_additional_ios_build_settings\(target\))',
+                  r'\1' + snippet,
+                  text,
+                  count=1,
+              )
+              if count == 0:
+                  new_text = text + (
+                      "\npost_install do |installer|\n"
+                      "  installer.pods_project.build_configurations.each do |config|\n"
+                      "    config.build_settings['CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES'] = 'YES'\n"
+                      "  end\n"
+                      "  installer.pods_project.targets.each do |target|\n"
+                      + snippet
+                      + "  end\nend\n"
+                  )
+              text = new_text
+
+          # Also apply at Pods project level
+          project_cfg = (
+              "  installer.pods_project.build_configurations.each do |config|\n"
+              "    config.build_settings['CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES'] = 'YES'\n"
+              "  end\n"
+          )
+          if 'installer.pods_project.build_configurations' not in text:
+              text = re.sub(
+                  r'(post_install do \|installer\|\s*\n)',
+                  r'\1' + project_cfg,
+                  text,
+                  count=1,
+              )
+
+          with open(p, 'w') as f:
+              f.write(text)
+
+          print("=== Patched ios/Podfile ===")
+          print(text)
           EOF
 
       - name: Verify Supabase secrets are set
