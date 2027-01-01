@@ -27,7 +27,7 @@ class AnalyticsScreen extends ConsumerStatefulWidget {
 class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
   late DateTime _startDate;
   late DateTime _endDate;
-  PeriodType _selectedPeriod = PeriodType.day;
+  final PeriodType _selectedPeriod = PeriodType.day;
   List<Map<String, dynamic>> _menuMatrix = [];
   Map<String, dynamic>? _salonSnapshot;
   int _lowStockCount = 0;
@@ -141,6 +141,11 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.table_chart_outlined),
+            tooltip: 'Business Data Sheet',
+            onPressed: () => context.go('/shopkeeper/data-sheet'),
+          ),
+          IconButton(
             icon: const Icon(Icons.track_changes_rounded),
             tooltip: 'Target Graph',
             onPressed: () => context.go('/shopkeeper/targets'),
@@ -237,26 +242,6 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                   },
                   presets: DateRangePreset.defaultPresets(),
                   label: 'Analysis Period',
-                ),
-
-                const SizedBox(height: AppDimensions.spacingMd),
-
-                // Period Selector
-                VyaparSurface(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const VyaparSectionHeader(
-                        kicker: 'Granularity',
-                        title: 'View By',
-                      ),
-                      const SizedBox(height: 12),
-                      PeriodSelector(
-                        selectedPeriod: _selectedPeriod,
-                        onChanged: (final period) => setState(() => _selectedPeriod = period),
-                      ),
-                    ],
-                  ),
                 ),
 
                 const SizedBox(height: AppDimensions.spacingMd),
@@ -873,21 +858,29 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Profitability & Expenses', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
-                if (!profitability.hasSufficientCostData)
+                Expanded(
+                  child: Text(
+                    'Profitability & Expenses',
+                    style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (!profitability.hasSufficientCostData) ...[
+                  const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: AppColors.warning.withValues( alpha: 0.1),
+                      color: AppColors.warning.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(AppDimensions.radiusSm),
                     ),
                     child: const Text(
-                      'Limited cost data (est.)',
+                      'Est. data',
                       style: TextStyle(fontSize: 10, color: AppColors.warning, fontWeight: FontWeight.w600),
                     ),
                   ),
+                ],
               ],
             ),
             const SizedBox(height: AppDimensions.spacingMd),

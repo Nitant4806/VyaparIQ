@@ -17,21 +17,33 @@ import '../../../../presentation/shared/widgets/loading_states.dart';
 import '../../../../presentation/shared/widgets/vyapar_components.dart';
 
 class DailyAnalyticsScreen extends ConsumerStatefulWidget {
-  const DailyAnalyticsScreen({super.key});
+  final DateTime? initialDate;
+
+  const DailyAnalyticsScreen({super.key, this.initialDate});
 
   @override
   ConsumerState<DailyAnalyticsScreen> createState() => _DailyAnalyticsScreenState();
 }
 
 class _DailyAnalyticsScreenState extends ConsumerState<DailyAnalyticsScreen> {
-  DateTime _selectedDate = DateTime.now();
+  late DateTime _selectedDate;
   bool _showComparison = false;
   DateTime? _comparisonDate;
 
   @override
   void initState() {
     super.initState();
+    _selectedDate = widget.initialDate ?? DateTime.now();
     WidgetsBinding.instance.addPostFrameCallback((final _) => _initDailyAnalytics());
+  }
+
+  @override
+  void didUpdateWidget(covariant final DailyAnalyticsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialDate != null && widget.initialDate != oldWidget.initialDate) {
+      _selectedDate = widget.initialDate!;
+      _initDailyAnalytics();
+    }
   }
 
   Future<void> _initDailyAnalytics() async {
@@ -64,6 +76,11 @@ class _DailyAnalyticsScreenState extends ConsumerState<DailyAnalyticsScreen> {
           onPressed: () => context.go('/shopkeeper/home'),
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.table_chart_outlined),
+            onPressed: () => context.go('/shopkeeper/data-sheet'),
+            tooltip: 'Open Business Data Sheet',
+          ),
           IconButton(
             icon: const Icon(Icons.compare_arrows),
             onPressed: _showComparisonDialog,

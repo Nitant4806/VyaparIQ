@@ -491,43 +491,11 @@ class AnalyticsRepositoryImpl implements AnalyticsRepository {
       final bottomDayDate = DateTime.parse(bottomDay['summary_date'] as String);
       
       final topDayRevenuePaise = topDay['net_sales_paise'] as int;
-      final bottomDayRevenuePaise = bottomDay['net_sales_paise'] as int;
       final topDateStr =
           '${topDayDate.day.toString().padLeft(2, '0')}/${topDayDate.month.toString().padLeft(2, '0')}';
-      final bottomDateStr =
-          '${bottomDayDate.day.toString().padLeft(2, '0')}/${bottomDayDate.month.toString().padLeft(2, '0')}';
       final highlights = <String>[
         'Top performing day: ${topDayDate.weekdayName}, $topDateStr (${CurrencyFormatter.formatPaise(topDayRevenuePaise, showDecimals: false)})',
-        'Lowest performing day: ${bottomDayDate.weekdayName}, $bottomDateStr (${CurrencyFormatter.formatPaise(bottomDayRevenuePaise, showDecimals: false)})',
       ];
-      
-      // Add growth highlight
-      final firstWeek = dailySummaries.where((final d) {
-        final date = DateTime.parse(d['summary_date'] as String);
-        return date.difference(startDate).inDays < 7;
-      }).toList();
-      
-      final lastWeek = dailySummaries.where((final d) {
-        final date = DateTime.parse(d['summary_date'] as String);
-        return endDate.difference(date).inDays < 7;
-      }).toList();
-      
-      if (firstWeek.isNotEmpty && lastWeek.isNotEmpty) {
-        final firstWeekAvg = firstWeek.fold(0, (final sum, final d) => sum + (d['net_sales_paise'] as int)) / firstWeek.length;
-        final lastWeekAvg = lastWeek.fold(0, (final sum, final d) => sum + (d['net_sales_paise'] as int)) / lastWeek.length;
-        
-        if (firstWeekAvg > 0) {
-          if (lastWeekAvg > firstWeekAvg) {
-            final diff = lastWeekAvg - firstWeekAvg;
-            final growth = (diff / firstWeekAvg * 100).toStringAsFixed(1);
-            highlights.add('Revenue trending upward: +$growth% vs first week');
-          } else if (lastWeekAvg < firstWeekAvg) {
-            final diff = lastWeekAvg - firstWeekAvg;
-            final growth = (diff / firstWeekAvg * 100).toStringAsFixed(1);
-            highlights.add('Revenue trending downward: $growth% vs first week');
-          }
-        }
-      }
       
       return BusinessHighlightsModel(
         highlights: highlights,

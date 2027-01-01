@@ -176,10 +176,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return jsonResponse({ error: "Explicit confirmation (confirm: true) is required." }, 400);
   }
 
-  const mode = String(body.mode ?? "guest"); // 'identified' | 'guest'
+  const mode = String(body.mode ?? "guest"); // 'identified' | 'device' | 'guest'
   const idempotencyKey = typeof body.idempotency_key === "string"
     ? body.idempotency_key.trim().slice(0, 80)
     : null;
+  const optRating = Number(body.rating ?? 0);
+  const optComment = String(body.comment ?? "").trim().slice(0, 280);
+  const hasOptionalFeedback = Number.isInteger(optRating) && optRating >= 1 && optRating <= 5;
+
+  async function saveOptionalFeedback(visitId: string): Promise<boolean> {
+    if (!hasOptionalFeedback) return false;
+    const { error: fErr } = await supabase.from("feedback").insert({
+      business_id: business.id,
+      visit_id: visitId,
+      rating: optRating,
+      comment: optComment || null,
+    });
+    return !fErr;
+  }
 
   if (mode === "guest") {
     const { data: visit, error } = await supabase
@@ -194,30 +208,46 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .select("id")
       .single();
     if (error) return jsonResponse({ error: "Could not record guest visit." }, 500);
+    const feedbackSaved = await saveOptionalFeedback(visit.id);
     return jsonResponse({
       success: true,
       mode: "guest",
       visit_id: visit.id,
+      feedback_saved: feedbackSaved,
       message: "Thanks for checking in!",
     });
   }
 
-  // Identified mode requires explicit DPDP consent
-  if (body.consent !== true) {
-    return jsonResponse({ error: "Consent is required to link your mobile number." }, 400);
-  }
-  const normalizedPhone = normalizeIndianPhone(String(body.phone ?? ""));
-  if (!normalizedPhone) {
-    return jsonResponse({ error: "Enter a valid 10-digit Indian mobile number." }, 400);
+  // Determine HMAC identity key:
+  // - 'identified': requires DPDP consent + valid Indian phone number
+  // - 'device': anonymous per-business browser localStorage token (no phone required)
+  let identityHash: string;
+  let isDeviceMode = false;
+
+  if (mode === "device") {
+    const devToken = String(body.device_token ?? "").trim();
+    if (devToken.length < 16 || devToken.length > 128) {
+      return jsonResponse({ error: "Invalid device token." }, 400);
+    }
+    // Scope hash strictly to this single business so devices never correlate across shops
+    identityHash = await hmacSha256Hex(pepper, `dev:${business.id}:${devToken}`);
+    isDeviceMode = true;
+  } else {
+    if (body.consent !== true) {
+      return jsonResponse({ error: "Consent is required to link your mobile number." }, 400);
+    }
+    const normalizedPhone = normalizeIndianPhone(String(body.phone ?? ""));
+    if (!normalizedPhone) {
+      return jsonResponse({ error: "Enter a valid 10-digit Indian mobile number." }, 400);
+    }
+    identityHash = await hmacSha256Hex(pepper, normalizedPhone);
   }
 
-  const phoneHash = await hmacSha256Hex(pepper, normalizedPhone);
-
-  // Upsert global hashed customer identity (never plaintext phone)
+  // Upsert global hashed customer/device identity (never plaintext phone)
   const { data: existingCust } = await supabase
     .from("customers")
     .select("id")
-    .eq("phone_hash", phoneHash)
+    .eq("phone_hash", identityHash)
     .maybeSingle();
 
   let customerId: string;
@@ -227,8 +257,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const { data: created, error: cErr } = await supabase
       .from("customers")
       .insert({
-        phone_hash: phoneHash,
-        consent_given_at: new Date().toISOString(),
+        phone_hash: identityHash,
+        consent_given_at: isDeviceMode ? null : new Date().toISOString(),
       })
       .select("id")
       .single();
@@ -236,7 +266,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     customerId = created.id;
   }
 
-  // Enforce 60-minute duplicate scan dedup per business + customer
+  // Enforce 60-minute duplicate scan dedup per business + customer/device
   const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
   const { data: recentVisit } = await supabase
     .from("customer_visits")
@@ -256,12 +286,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
     .maybeSingle();
 
   if (recentVisit) {
+    const feedbackSaved = await saveOptionalFeedback(recentVisit.id);
     return jsonResponse({
       success: true,
       deduplicated: true,
+      mode: isDeviceMode ? "device" : "identified",
       visit_id: recentVisit.id,
       is_new_customer: false,
       visit_count: bizCust?.visit_count ?? 1,
+      feedback_saved: feedbackSaved,
       message: "You are already checked in for this hour!",
     });
   }
@@ -273,7 +306,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       business_id: business.id,
       customer_id: customerId,
       visit_source: "qr",
-      is_anonymous: false,
+      is_anonymous: isDeviceMode,
       idempotency_key: idempotencyKey,
     })
     .select("id")
@@ -288,6 +321,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     await supabase.from("business_customers").insert({
       business_id: business.id,
       customer_id: customerId,
+      display_alias: isDeviceMode ? "Device Guest" : null,
       visit_count: 1,
     });
   } else {
@@ -301,12 +335,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .eq("id", bizCust.id);
   }
 
+  const feedbackSaved = await saveOptionalFeedback(visit.id);
   return jsonResponse({
     success: true,
-    mode: "identified",
+    mode: isDeviceMode ? "device" : "identified",
     visit_id: visit.id,
     is_new_customer: isNew,
     visit_count: newVisitCount,
-    message: isNew ? "Welcome! Your first visit is confirmed." : `Welcome back! Visit #${newVisitCount} confirmed.`,
+    feedback_saved: feedbackSaved,
+    message: isNew
+      ? "Welcome! Your first visit is confirmed."
+      : `Welcome back! Visit #${newVisitCount} confirmed.`,
   });
 });

@@ -26,6 +26,7 @@ import '../shopkeeper/screens/analytics_screen.dart';
 import '../shopkeeper/screens/business_journey_screen.dart';
 import '../shopkeeper/screens/customers_screen.dart';
 import '../shopkeeper/screens/daily_analytics_screen.dart';
+import '../shopkeeper/screens/data_sheet_screen.dart';
 import '../shopkeeper/screens/home_dashboard.dart';
 import '../shopkeeper/screens/insights_screen.dart';
 import '../shopkeeper/screens/profile_screen.dart';
@@ -210,7 +211,16 @@ final appRouterProvider = Provider<GoRouter>((final ref) {
           GoRoute(
             path: '/shopkeeper/daily-analytics',
             name: 'shopkeeper-daily-analytics',
-            pageBuilder: (final context, final state) => _vyaparPage(state, const DailyAnalyticsScreen()),
+            pageBuilder: (final context, final state) {
+              final rawDate = state.uri.queryParameters['date'];
+              final parsed = rawDate != null ? DateTime.tryParse(rawDate) : null;
+              return _vyaparPage(state, DailyAnalyticsScreen(initialDate: parsed));
+            },
+          ),
+          GoRoute(
+            path: '/shopkeeper/data-sheet',
+            name: 'shopkeeper-data-sheet',
+            pageBuilder: (final context, final state) => _vyaparPage(state, const DataSheetScreen()),
           ),
           GoRoute(
             path: '/shopkeeper/analytics',
@@ -382,7 +392,7 @@ class ShopkeeperShell extends ConsumerWidget {
       _NavItem(label: l10n.t('analytics'), icon: Icons.analytics_outlined, activeIcon: Icons.analytics_rounded),
       _NavItem(label: l10n.t('customers'), icon: Icons.people_outline_rounded, activeIcon: Icons.people_rounded),
       _NavItem(label: l10n.t('reports'), icon: Icons.description_outlined, activeIcon: Icons.description_rounded),
-      _NavItem(label: l10n.t('insights'), icon: Icons.lightbulb_outline_rounded, activeIcon: Icons.lightbulb_rounded),
+      _NavItem(label: l10n.t('data_sheet'), icon: Icons.grid_on_outlined, activeIcon: Icons.grid_on_rounded),
       _NavItem(label: l10n.t('profile'), icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded),
     ];
 
@@ -432,8 +442,13 @@ class ShopkeeperShell extends ConsumerWidget {
     }
     if (location.startsWith('/shopkeeper/customers')) return 2;
     if (location.startsWith('/shopkeeper/reports')) return 3;
-    if (location.startsWith('/shopkeeper/insights') || location.startsWith('/shopkeeper/recommendations')) return 4;
-    if (location.startsWith('/shopkeeper/profile') || location.startsWith('/shopkeeper/business-journey')) return 5;
+    if (location.startsWith('/shopkeeper/data-sheet')) return 4;
+    if (location.startsWith('/shopkeeper/profile') ||
+        location.startsWith('/shopkeeper/insights') ||
+        location.startsWith('/shopkeeper/recommendations') ||
+        location.startsWith('/shopkeeper/business-journey')) {
+      return 5;
+    }
     return 0;
   }
 
@@ -448,7 +463,7 @@ class ShopkeeperShell extends ConsumerWidget {
       case 3:
         context.go('/shopkeeper/reports');
       case 4:
-        context.go('/shopkeeper/insights');
+        context.go('/shopkeeper/data-sheet');
       case 5:
         context.go('/shopkeeper/profile');
     }

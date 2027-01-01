@@ -33,11 +33,15 @@ def test_qr_artifacts_exist_and_enforce_security_guards() -> None:
     assert "60 * 60 * 1000" in ts  # 60-minute dedup window
     assert "deduplicated: true" in ts
     assert "hmacSha256Hex" in ts
+    assert "dev:${business.id}:${devToken}" in ts
+    assert "Device Guest" in ts
+    assert "feedback_saved" in ts
     # Never accept raw business_id from client
     assert "body.business_id" not in ts
 
     html = WEB_PAGE.read_text(encoding="utf-8")
-    assert "Continue as Guest" in html
+    assert "No phone required!" in html
+    assert "device_token" in html
     assert "consent" in html.lower()
     assert "Confirm Visit" in html
 

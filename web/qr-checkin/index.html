@@ -9,21 +9,25 @@
     * { box-sizing: border-box; }
     body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); display:flex; justify-content:center; padding:24px 16px; }
     .card { width:100%; max-width:420px; background:#fff; border-radius:16px; padding:24px; box-shadow:0 8px 24px rgba(20,35,59,.08); }
-    .brand { display:flex; align-items:center; gap:10px; margin-bottom:16px; }
+    .brand { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:16px; }
     .badge { background:var(--navy); color:#fff; font-weight:700; font-size:12px; padding:6px 10px; border-radius:8px; }
-    h1 { font-size:20px; margin:0 0 4px; color:var(--navy); }
-    p.sub { margin:0 0 18px; font-size:13px; color:var(--muted); }
-    label { display:block; font-size:13px; font-weight:600; margin-bottom:6px; }
-    input[type="tel"], textarea { width:100%; padding:12px; border:1px solid #CBD5E1; border-radius:10px; font-size:15px; }
-    .consent { display:flex; gap:8px; align-items:flex-start; font-size:12px; color:var(--muted); margin:12px 0 16px; }
-    button { width:100%; padding:13px; border:0; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer; }
-    .btn-primary { background:var(--teal); color:#fff; }
-    .btn-secondary { background:#E2E8F0; color:var(--navy); margin-top:10px; }
-    .stars { display:flex; gap:8px; justify-content:center; margin:12px 0; }
-    .star { font-size:32px; background:none; border:0; color:#CBD5E1; cursor:pointer; width:auto; padding:0 4px; }
+    .pill { font-size:11px; font-weight:600; color:#0F766E; background:#CCFBF1; padding:4px 8px; border-radius:999px; }
+    h1 { font-size:21px; margin:0 0 4px; color:var(--navy); }
+    p.sub { margin:0 0 16px; font-size:13px; color:var(--muted); }
+    .box { background:#F8FAFC; border:1px solid #E2E8F0; border-radius:12px; padding:14px; margin-bottom:14px; }
+    label { display:block; font-size:13px; font-weight:600; margin-bottom:6px; color:var(--navy); }
+    .opt { font-weight:400; color:var(--muted); font-size:12px; }
+    input[type="tel"], textarea { width:100%; padding:11px 12px; border:1px solid #CBD5E1; border-radius:10px; font-size:15px; background:#fff; }
+    .consent { display:flex; gap:8px; align-items:flex-start; font-size:12px; color:var(--muted); margin:10px 0 0; font-weight:400; }
+    .stars { display:flex; gap:6px; justify-content:center; margin:6px 0 10px; }
+    .star { font-size:32px; background:none; border:0; color:#CBD5E1; cursor:pointer; width:auto; padding:0 4px; line-height:1; }
     .star.active { color:#F59E0B; }
-    .status { padding:12px; border-radius:10px; background:#ECFDF5; color:#065F46; font-size:14px; font-weight:600; margin-bottom:14px; }
+    button.btn-primary { width:100%; padding:14px; border:0; border-radius:10px; font-size:15px; font-weight:700; cursor:pointer; background:var(--teal); color:#fff; }
+    button.btn-primary:disabled { opacity:.6; cursor:default; }
+    .status { padding:14px; border-radius:12px; background:#ECFDF5; color:#065F46; font-size:15px; font-weight:700; margin-bottom:10px; text-align:center; }
+    .meta { font-size:12px; color:var(--muted); text-align:center; margin:0; }
     .error { padding:10px; border-radius:8px; background:#FEF2F2; color:#991B1B; font-size:13px; margin-bottom:12px; }
+    .privacy { font-size:11.5px; color:var(--muted); margin:12px 0 0; line-height:1.45; text-align:center; }
     .hidden { display:none; }
   </style>
 </head>
@@ -31,30 +35,40 @@
   <main class="card">
     <div class="brand">
       <span class="badge">VIQ</span>
-      <span style="font-size:12px;color:#64748B;">Secure Customer Check-In</span>
+      <span class="pill" id="devicePill">Quick Check-In</span>
     </div>
     <h1 id="bizName">Loading business...</h1>
-    <p class="sub" id="bizSub">Confirm your visit in seconds — no app install needed.</p>
+    <p class="sub" id="bizSub">Confirm your visit in 1 tap — no app install needed.</p>
 
     <div id="errBox" class="error hidden"></div>
 
-    <section id="stepIdentify">
-      <label for="phone">Mobile Number (optional)</label>
-      <input id="phone" type="tel" maxlength="13" placeholder="10-digit mobile number" />
-      <label class="consent">
-        <input id="consent" type="checkbox" />
-        <span>I consent to use my mobile number <strong>only</strong> to recognize my visits at this business. It is stored as a secure hash and never shared.</span>
-      </label>
-      <button class="btn-primary" id="btnConfirmIdentified">Confirm Visit</button>
-      <button class="btn-secondary" id="btnGuest">Continue as Guest</button>
+    <section id="stepForm">
+      <!-- Optional Mobile Number -->
+      <div class="box">
+        <label for="phone">Mobile Number <span class="opt">(optional)</span></label>
+        <input id="phone" type="tel" maxlength="13" placeholder="10-digit mobile for exact repeat tracking" />
+        <label class="consent hidden" id="consentWrap">
+          <input id="consent" type="checkbox" />
+          <span>Use my mobile number <strong>only</strong> to recognize my visits at this business (stored securely as a hash, never shared).</span>
+        </label>
+      </div>
+
+      <!-- Optional Quick Review -->
+      <div class="box">
+        <label>Rate Your Experience <span class="opt">(optional)</span></label>
+        <div class="stars" id="stars"></div>
+        <textarea id="comment" rows="2" maxlength="280" placeholder="Short comment (optional)"></textarea>
+      </div>
+
+      <button class="btn-primary" id="btnConfirm">Confirm Visit</button>
+      <p class="privacy">
+        No phone required! An anonymous token is saved in this browser to recognize repeat visits to this shop only (works best when scanning with the same browser). Never shared across businesses.
+      </p>
     </section>
 
     <section id="stepDone" class="hidden">
       <div class="status" id="doneMsg">Visit confirmed!</div>
-      <p class="sub" style="margin-bottom:8px;">Optional: Rate your experience today</p>
-      <div class="stars" id="stars"></div>
-      <textarea id="comment" rows="2" maxlength="280" placeholder="Short comment (optional)"></textarea>
-      <button class="btn-primary" id="btnFeedback" style="margin-top:12px;">Submit Feedback</button>
+      <p class="meta" id="doneMeta"></p>
     </section>
   </main>
 
@@ -62,11 +76,54 @@
     const params = new URLSearchParams(location.search);
     const qrToken = params.get("token") || "";
     const apiBase = params.get("api") || "https://vthsreyxteqmkzdnfbnj.supabase.co/functions/v1/qr-checkin";
-    let visitId = null;
     let selectedRating = 0;
 
     const showErr = (m) => { const el = document.getElementById("errBox"); el.textContent = m; el.classList.remove("hidden"); };
     const hideErr = () => document.getElementById("errBox").classList.add("hidden");
+
+    // Per-shop anonymous browser token (cannot read IMEI/hardware ID on iOS/Android).
+    function getOrCreateDeviceToken() {
+      const storageKey = `vyapariq_dev_${qrToken.slice(0, 12) || "default"}`;
+      try {
+        let existing = localStorage.getItem(storageKey);
+        if (existing && existing.length >= 16) {
+          document.getElementById("devicePill").textContent = "Device recognized";
+          return existing;
+        }
+        const raw = (crypto && crypto.randomUUID)
+          ? crypto.randomUUID().replace(/-/g, "")
+          : Array.from(crypto.getRandomValues(new Uint8Array(16))).map((b) => b.toString(16).padStart(2, "0")).join("");
+        localStorage.setItem(storageKey, raw);
+        return raw;
+      } catch {
+        return "";
+      }
+    }
+
+    const deviceToken = getOrCreateDeviceToken();
+
+    // Show DPDP consent checkbox only when the customer chooses to enter a phone number.
+    const phoneInput = document.getElementById("phone");
+    const consentWrap = document.getElementById("consentWrap");
+    phoneInput.addEventListener("input", () => {
+      const hasPhone = phoneInput.value.trim().length > 0;
+      consentWrap.classList.toggle("hidden", !hasPhone);
+    });
+
+    // Optional 1-5 star selector
+    const starsEl = document.getElementById("stars");
+    for (let i = 1; i <= 5; i++) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "star";
+      b.textContent = "★";
+      b.setAttribute("aria-label", `${i} stars`);
+      b.onclick = () => {
+        selectedRating = selectedRating === i ? 0 : i;
+        [...starsEl.children].forEach((c, idx) => c.classList.toggle("active", idx < selectedRating));
+      };
+      starsEl.appendChild(b);
+    }
 
     async function loadBusiness() {
       if (!qrToken) { showErr("Invalid QR link (missing token)."); return; }
@@ -75,17 +132,38 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Unable to load business.");
         document.getElementById("bizName").textContent = data.business.business_name;
-        document.getElementById("bizSub").textContent = `${(data.business.category || "").toUpperCase()} • ${data.business.city || ""}`;
+        document.getElementById("bizSub").textContent = `${(data.business.category || "").toUpperCase()}${data.business.city ? " • " + data.business.city : ""}`;
       } catch (e) { showErr(e.message); }
     }
 
-    async function checkIn(mode) {
+    document.getElementById("btnConfirm").onclick = async () => {
       hideErr();
-      const payload = { action: "checkin", qr_token: qrToken, mode, confirm: true };
-      if (mode === "identified") {
-        payload.phone = document.getElementById("phone").value.trim();
-        payload.consent = document.getElementById("consent").checked;
+      const btn = document.getElementById("btnConfirm");
+      const phone = phoneInput.value.trim();
+      const consent = document.getElementById("consent").checked;
+      const comment = document.getElementById("comment").value.trim();
+
+      let mode = deviceToken ? "device" : "guest";
+      if (phone.length > 0) {
+        if (!consent) {
+          showErr("Please tick the consent box to link your optional mobile number, or leave it blank.");
+          return;
+        }
+        mode = "identified";
       }
+
+      const payload = {
+        action: "checkin",
+        qr_token: qrToken,
+        mode,
+        confirm: true,
+        ...(mode === "identified" ? { phone, consent: true } : {}),
+        ...(mode === "device" ? { device_token: deviceToken } : {}),
+        ...(selectedRating >= 1 ? { rating: selectedRating, comment } : {}),
+      };
+
+      btn.disabled = true;
+      btn.textContent = "Confirming...";
       try {
         const res = await fetch(apiBase, {
           method: "POST",
@@ -94,47 +172,20 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Check-in failed.");
-        visitId = data.visit_id;
+
         document.getElementById("doneMsg").textContent = data.message || "Visit confirmed!";
-        document.getElementById("stepIdentify").classList.add("hidden");
+        const parts = [];
+        if (data.feedback_saved) parts.push(`Thank you for your ${selectedRating}★ review!`);
+        if (mode === "device") parts.push("Recognized automatically via this browser (no phone needed).");
+        if (mode === "identified") parts.push("Verified using your hashed mobile number.");
+        document.getElementById("doneMeta").textContent = parts.join(" ");
+
+        document.getElementById("stepForm").classList.add("hidden");
         document.getElementById("stepDone").classList.remove("hidden");
-      } catch (e) { showErr(e.message); }
-    }
-
-    const starsEl = document.getElementById("stars");
-    for (let i = 1; i <= 5; i++) {
-      const b = document.createElement("button");
-      b.className = "star";
-      b.textContent = "★";
-      b.onclick = () => {
-        selectedRating = i;
-        [...starsEl.children].forEach((c, idx) => c.classList.toggle("active", idx < i));
-      };
-      starsEl.appendChild(b);
-    }
-
-    document.getElementById("btnConfirmIdentified").onclick = () => checkIn("identified");
-    document.getElementById("btnGuest").onclick = () => checkIn("guest");
-    document.getElementById("btnFeedback").onclick = async () => {
-      hideErr();
-      if (!selectedRating) { showErr("Please tap 1 to 5 stars first."); return; }
-      const res = await fetch(apiBase, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "feedback",
-          qr_token: qrToken,
-          visit_id: visitId,
-          rating: selectedRating,
-          comment: document.getElementById("comment").value.trim(),
-        }),
-      });
-      if (res.ok) {
-        document.getElementById("btnFeedback").disabled = true;
-        document.getElementById("btnFeedback").textContent = "Thank you for your feedback!";
-      } else {
-        const d = await res.json();
-        showErr(d.error || "Could not submit feedback.");
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = "Confirm Visit";
+        showErr(e.message);
       }
     };
 

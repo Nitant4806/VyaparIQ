@@ -567,11 +567,8 @@ void main() {
       expect(fakeAnalytics.recordedLoads.last.$3, isNotNull);
       expect(fakeAnalytics.recordedLoads.last.$4, isNotNull);
 
-      // Tap granularity buttons
-      for (final periodLabel in ['Day', 'Week', 'Quarter', 'Year', 'Month']) {
-        await tester.tap(find.text(periodLabel));
-        await tester.pumpAndSettle();
-      }
+      // Granularity bar intentionally removed from AnalyticsScreen.
+      expect(find.text('View By'), findsNothing);
       expect(tester.takeException(), isNull);
 
       // Refresh button

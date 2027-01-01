@@ -11,6 +11,8 @@ import '../../../../core/constants/dimensions.dart';
 import '../../../../core/l10n/app_localizations.dart';
 import '../../../../core/theme/text_styles.dart';
 import '../../../../core/utils/currency_formatter.dart';
+import '../../../../core/utils/custom_register_model.dart';
+import '../../../../core/utils/restaurant_purchase_model.dart';
 import '../../../../data/models/analytics_model.dart';
 import '../../../../data/models/business_model.dart';
 import '../../../../data/models/report_model.dart';
@@ -34,6 +36,7 @@ class HomeDashboardScreen extends ConsumerStatefulWidget {
 
 class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
   List<Map<String, dynamic>> _dailyNotes = [];
+  List<String> _extraHighlights = [];
   String? _businessLookupError;
   _HeroPeriodMode _heroMode = _HeroPeriodMode.monthToDate;
   int _pendingOfflineCount = 0;
@@ -69,6 +72,192 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
       await _syncOfflineQueueIfOnline(business!.id);
       await ref.read(shopkeeperDashboardProvider.notifier).loadDashboardData(business!.id);
       await _loadDailyNotes(business!.id);
+      await _loadRegisterHighlights(business!.id, business!.category);
+    }
+  }
+
+  Future<void> _loadRegisterHighlights(final String businessId, final String? category) async {
+    final bullets = <String>[];
+    final now = DateTime.now();
+    final todayIso =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+
+    // 1. Check Custom Daily Bill Register (local + cloud) for today's item, staff & peak hour insights
+    try {
+      var cfg = await RegisterLocalStore.loadConfig(businessId, category);
+      var rows = await RegisterLocalStore.loadDayRows(businessId, todayIso);
+
+      if (rows.isEmpty) {
+        try {
+          final client = Supabase.instance.client;
+          final cloudCfg = await client
+              .from('business_sheet_configs')
+              .select('config_json')
+              .eq('business_id', businessId)
+              .maybeSingle();
+          if (cloudCfg != null && cloudCfg['config_json'] is Map) {
+            cfg = RegisterSheetConfig.fromJson(
+              Map<String, dynamic>.from(cloudCfg['config_json'] as Map),
+            );
+          }
+          final cloudDay = await client
+              .from('custom_register_days')
+              .select('rows_json')
+              .eq('business_id', businessId)
+              .eq('register_date', todayIso)
+              .maybeSingle();
+          if (cloudDay != null && cloudDay['rows_json'] is List) {
+            rows = (cloudDay['rows_json'] as List)
+                .whereType<Map<dynamic, dynamic>>()
+                .map((final m) => RegisterRow.fromJson(Map<String, dynamic>.from(m)))
+                .toList();
+          }
+        } catch (_) {}
+      }
+
+      if (rows.isNotEmpty) {
+        final prior = await RegisterLocalStore.loadPriorCustomers(
+          businessId,
+          excludeIsoDate: todayIso,
+        );
+        final s = RegisterDaySummary.compute(
+          config: cfg,
+          rows: rows,
+          previouslySeenCustomerKeys: prior.keys.toSet(),
+        );
+        if (s.billCount > 0) {
+          if (s.newCustomers > 0 || s.returningCustomers > 0) {
+            bullets.add(
+              'Customers today: ${s.returningCustomers} returning, ${s.newCustomers} new (${s.repeatRatePercent.toStringAsFixed(0)}% repeat)',
+            );
+          }
+          if (s.topItem != null) {
+            final itemWord = switch ((category ?? '').toLowerCase()) {
+              'salon' => 'service',
+              'restaurant' => 'dish',
+              _ => 'item',
+            };
+            bullets.add(
+              'Best $itemWord: ${s.topItem!.name} (${s.topItem!.qty}x · ${CurrencyFormatter.formatPaise(s.topItem!.revenuePaise, showDecimals: false)})',
+            );
+          }
+          if ((category ?? '').toLowerCase() == 'restaurant' &&
+              s.topChannel != null &&
+              s.netPaise > 0) {
+            final chRev = s.channelMixPaise[s.topChannel!] ?? 0;
+            final chPct = (chRev / s.netPaise) * 100;
+            bullets.add(
+              'Top order channel: ${RegisterDaySummary.formatChannel(s.topChannel!)} (${chPct.toStringAsFixed(0)}%)',
+            );
+          }
+          if (s.topStaff != null) {
+            if (s.lowestStaff != null &&
+                s.lowestStaff!.staffId != s.topStaff!.staffId &&
+                s.topStaff!.billsServed == s.lowestStaff!.billsServed) {
+              bullets.add(
+                'Staff workload tied: ${s.topStaff!.name} & ${s.lowestStaff!.name} (${s.topStaff!.billsServed} bill(s) each)',
+              );
+            } else {
+              bullets.add(
+                'Highest performer: ${s.topStaff!.name} (${s.topStaff!.billsServed} bill(s) · ${CurrencyFormatter.formatPaise(s.topStaff!.attributedRevenuePaise, showDecimals: false)})',
+              );
+            }
+          }
+          if (s.peakHour != null) {
+            bullets.add(
+              'Peak rush hour today: ${RegisterDaySummary.formatHour(s.peakHour!)} (${s.hourlyBills[s.peakHour!] ?? 0} bill(s))',
+            );
+          }
+        }
+      }
+    } catch (_) {}
+
+    // 2. Fallback: pull Best item from cloud sales_items if register wasn't populated
+    if (!bullets.any((final b) => b.startsWith('Best '))) {
+      try {
+        final itemRows = await Supabase.instance.client
+            .from('sales_items')
+            .select('product_name, quantity, line_total_paise')
+            .eq('business_id', businessId)
+            .limit(300);
+        final revByName = <String, int>{};
+        final qtyByName = <String, int>{};
+        for (final r in itemRows) {
+          final name = r['product_name']?.toString() ?? '';
+          if (name.isEmpty) continue;
+          revByName[name] = (revByName[name] ?? 0) + ((r['line_total_paise'] as num?)?.toInt() ?? 0);
+          qtyByName[name] = (qtyByName[name] ?? 0) + ((r['quantity'] as num?)?.toInt() ?? 0);
+        }
+        if (revByName.isNotEmpty) {
+          final sorted = revByName.entries.toList()..sort((final a, final b) => b.value.compareTo(a.value));
+          final top = sorted.first;
+          final itemWord = switch ((category ?? '').toLowerCase()) {
+            'salon' => 'service',
+            'restaurant' => 'dish',
+            _ => 'item',
+          };
+          bullets.add(
+            'Best $itemWord: ${top.key} (${qtyByName[top.key] ?? 0}x · ${CurrencyFormatter.formatPaise(top.value, showDecimals: false)})',
+          );
+        }
+      } catch (_) {}
+    }
+
+    // 3. Restaurant-only Kitchen Purchase highlights (top spend + rate jump alert)
+    if ((category ?? '').toLowerCase() == 'restaurant') {
+      try {
+        var pCfg = await PurchaseLocalStore.loadConfig(businessId);
+        var pRows = await PurchaseLocalStore.loadRows(businessId);
+        if (pRows.isEmpty) {
+          try {
+            final client = Supabase.instance.client;
+            final cloudCfg = await client
+                .from('restaurant_purchase_configs')
+                .select('config_json')
+                .eq('business_id', businessId)
+                .maybeSingle();
+            if (cloudCfg != null && cloudCfg['config_json'] is Map) {
+              pCfg = PurchaseSheetConfig.fromJson(
+                Map<String, dynamic>.from(cloudCfg['config_json'] as Map),
+              );
+            }
+            final cloudDays = await client
+                .from('restaurant_purchase_days')
+                .select('purchase_date, entries_json, note')
+                .eq('business_id', businessId)
+                .order('purchase_date', ascending: false)
+                .limit(30);
+            pRows = cloudDays
+                .map(
+                  (final d) => PurchaseDayRow.fromJson({
+                    'date': (d['purchase_date']?.toString() ?? '').split('T').first,
+                    'entries': d['entries_json'] ?? const {},
+                    'note': d['note'] ?? '',
+                  }),
+                )
+                .toList();
+          } on Exception catch (_) {}
+        }
+        if (pRows.isNotEmpty) {
+          final pSum = PurchaseSheetSummary.compute(config: pCfg, rows: pRows);
+          if (pSum.topSpendItem != null) {
+            bullets.add(
+              'Top kitchen spend: ${pSum.topSpendItem!.name} (${PurchaseSheetSummary.formatWeight(pSum.topSpendItem!.totalWeight)} ${pSum.topSpendItem!.unit} · ${CurrencyFormatter.formatPaise(pSum.topSpendItem!.totalCostPaise, showDecimals: false)})',
+            );
+          }
+          if (pSum.biggestRateSpike != null &&
+              pSum.biggestRateSpike!.latestRatePerUnitPaise != null) {
+            final sp = pSum.biggestRateSpike!;
+            bullets.add(
+              'Rate jump: ${sp.name} ${CurrencyFormatter.formatPaise(sp.latestRatePerUnitPaise!, showDecimals: false)}/${sp.unit} (+${sp.latestSpikePercent!.toStringAsFixed(0)}% vs avg)',
+            );
+          }
+        }
+      } on Exception catch (_) {}
+    }
+
+    if (mounted) {
+      setState(() => _extraHighlights = bullets);
     }
   }
 
@@ -123,6 +312,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
             if (business != null) {
               await ref.read(shopkeeperDashboardProvider.notifier).refreshDashboard(business.id);
               await _loadDailyNotes(business.id);
+              await _loadRegisterHighlights(business.id, business.category);
             }
           },
           child: _businessLookupError != null
@@ -411,13 +601,13 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(flex: 3, child: _buildRevenueChart(context, data)),
+                          Expanded(flex: 3, child: _buildDailyAnalysisCard(context, data)),
                           const SizedBox(width: AppDimensions.spacingMd),
                           Expanded(flex: 2, child: _buildDailySalesPieSection(context, data)),
                         ],
                       )
                     else ...[
-                      _buildRevenueChart(context, data),
+                      _buildDailyAnalysisCard(context, data),
                       const SizedBox(height: AppDimensions.spacingMd),
                       _buildDailySalesPieSection(context, data),
                     ],
@@ -735,6 +925,110 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
     );
   }
 
+  Widget _buildDailyAnalysisCard(
+    final BuildContext context,
+    final DashboardDataModel data,
+  ) {
+    final theme = Theme.of(context);
+    final t = data.todaySummary;
+    final aov = t.totalOrders > 0 ? t.netSalesPaise ~/ t.totalOrders : 0;
+    final dateIso = t.summaryDate.toIso8601String().split('T').first;
+
+    return VyaparSurface(
+      topAccentColor: AppColors.primaryTeal,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      AppLocalizations.of(context).t('daily_analysis'),
+                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Day-end reconciliation • $dateIso',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => context.go('/shopkeeper/daily-analytics?date=$dateIso'),
+                icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                label: const Text('Full Day'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              _dailyReconPill(context, 'Gross', CurrencyFormatter.formatPaise(t.totalSalesPaise, showDecimals: false), theme.colorScheme.onSurface),
+              _dailyReconPill(context, 'Discounts', '− ${CurrencyFormatter.formatPaise(t.totalDiscountsPaise, showDecimals: false)}', AppColors.warning),
+              _dailyReconPill(context, 'Refunds', '− ${CurrencyFormatter.formatPaise(t.totalRefundsPaise, showDecimals: false)}', AppColors.danger),
+              _dailyReconPill(context, 'Net Sales', CurrencyFormatter.formatPaise(t.netSalesPaise, showDecimals: false), AppColors.success),
+              _dailyReconPill(context, 'Orders', '${t.totalOrders}', AppColors.primaryTeal),
+              _dailyReconPill(context, 'AOV', CurrencyFormatter.formatPaise(aov, showDecimals: false), AppColors.info),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => context.go('/shopkeeper/data-sheet'),
+                  icon: const Icon(Icons.grid_on_rounded, size: 16),
+                  label: const Text('Update Sheet'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: () => context.go('/shopkeeper/business-journey'),
+                  icon: const Icon(Icons.trending_up_rounded, size: 16),
+                  label: const Text('Revenue Trend'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dailyReconPill(
+    final BuildContext context,
+    final String label,
+    final String value,
+    final Color color,
+  ) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.22)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label, style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          Text(value, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: color)),
+        ],
+      ),
+    );
+  }
+
   Widget _buildQuickActions(
     final BuildContext context,
     final BusinessModel? business,
@@ -745,6 +1039,13 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
+          VyaparActionButton(
+            label: l10n.t('data_sheet'),
+            icon: Icons.table_chart_outlined,
+            primary: true,
+            onPressed: () => context.go('/shopkeeper/data-sheet'),
+          ),
+          const SizedBox(width: AppDimensions.spacingSm),
           VyaparActionButton(
             label: l10n.t('target_graph'),
             icon: Icons.track_changes_rounded,
@@ -912,6 +1213,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
     );
   }
 
+  // ignore: unused_element
   Widget _buildRevenueChart(final BuildContext context, final DashboardDataModel data) {
     final theme = Theme.of(context);
     final recentDays = data.recentDays;
@@ -1134,7 +1436,10 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
   }
 
   Widget _buildHighlights(final BuildContext context, final DashboardDataModel data) {
-    final highlights = data.highlights.highlights;
+    final highlights = <String>[
+      ...data.highlights.highlights,
+      ..._extraHighlights,
+    ];
     final theme = Theme.of(context);
 
     return VyaparSurface(

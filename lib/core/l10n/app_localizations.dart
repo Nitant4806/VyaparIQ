@@ -104,6 +104,7 @@ class AppLocalizations {
       'rec_start': 'Start',
       'rec_complete': 'Mark Done',
       'rec_decline': 'Decline',
+      'data_sheet': 'Data Sheet',
     },
     'hi': {
       'home': 'होम',
@@ -178,6 +179,7 @@ class AppLocalizations {
       'rec_start': 'शुरू करें',
       'rec_complete': 'पूर्ण करें',
       'rec_decline': 'अस्वीकार करें',
+      'data_sheet': 'डेटा शीट',
     },
     'gu': {
       'home': 'હોમ',
@@ -252,6 +254,7 @@ class AppLocalizations {
       'rec_start': 'શરૂ કરો',
       'rec_complete': 'પૂર્ણ કરો',
       'rec_decline': 'નકારો',
+      'data_sheet': 'ડેટા શીટ',
     },
   };
 }

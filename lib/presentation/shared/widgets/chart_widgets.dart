@@ -449,9 +449,12 @@ class BarChartWidget extends StatelessWidget {
                   child: Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
-                      label.length > 10 ? '${label.substring(0, 10)}...' : label,
+                      label.length > 7 ? label.substring(0, 7) : label,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.clip,
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 9.5,
                         color: theme.colorScheme.onSurfaceVariant,
                         fontWeight: FontWeight.w500,
                       ),

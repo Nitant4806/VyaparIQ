@@ -138,6 +138,25 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 // User Profile Card
                 _buildUserProfileCard(context, user),
 
+                const SizedBox(height: AppDimensions.spacingMd),
+
+                // Insights & Recommendations (moved into Account)
+                Card(
+                  child: ListTile(
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0x1F16A6A1),
+                      child: Icon(Icons.lightbulb_rounded, color: AppColors.primaryTeal),
+                    ),
+                    title: Text(
+                      AppLocalizations.of(context).t('insights_recommendations'),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: const Text('Diagnostics, hypotheses & action tracker'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => context.go('/shopkeeper/insights'),
+                  ),
+                ),
+
                 const SizedBox(height: AppDimensions.spacingLg),
 
                 // Business Profile Card

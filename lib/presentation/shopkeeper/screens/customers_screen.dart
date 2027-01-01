@@ -516,12 +516,21 @@ class _SegmentChip extends StatelessWidget {
   @override
   Widget build(final BuildContext context) {
     final activeColor = color ?? AppColors.primaryTeal;
+    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: ChoiceChip(
         label: Text(label),
         selected: selected,
         selectedColor: activeColor.withValues(alpha: 0.16),
+        checkmarkColor: activeColor,
+        labelStyle: TextStyle(
+          color: selected ? activeColor : theme.colorScheme.onSurface,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        ),
+        side: BorderSide(
+          color: selected ? activeColor.withValues(alpha: 0.6) : theme.colorScheme.outlineVariant,
+        ),
         onSelected: (final _) => onTap(),
       ),
     );
@@ -604,7 +613,10 @@ class _FeedbackTile extends StatelessWidget {
     final comment = feedback['comment']?.toString() ?? '';
     final isAnon = feedback['is_anonymous'] == true;
     final rawDate = feedback['created_at']?.toString() ?? '';
-    final shortDate = rawDate.length >= 10 ? rawDate.substring(0, 10) : rawDate;
+    final parsedLocal = DateTime.tryParse(rawDate)?.toLocal();
+    final shortDate = parsedLocal != null
+        ? '${parsedLocal.year}-${parsedLocal.month.toString().padLeft(2, '0')}-${parsedLocal.day.toString().padLeft(2, '0')}'
+        : (rawDate.length >= 10 ? rawDate.substring(0, 10) : rawDate);
 
     return VyaparSurface(
       margin: const EdgeInsets.only(bottom: 8),

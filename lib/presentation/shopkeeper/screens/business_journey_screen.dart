@@ -45,6 +45,57 @@ class _BusinessJourneyScreenState extends ConsumerState<BusinessJourneyScreen> {
     }
   }
 
+  static const List<String> _fullMonths = [
+    'january', 'february', 'march', 'april', 'may', 'june',
+    'july', 'august', 'september', 'october', 'november', 'december',
+  ];
+  static const List<String> _shortMonths = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  DateTime _parseMonthKey(final String raw) {
+    final clean = raw.trim().toLowerCase().replaceAll("'", '');
+    // YYYY-MM or YYYY-MM-DD
+    final iso = RegExp(r'^(\d{4})-(\d{1,2})').firstMatch(clean);
+    if (iso != null) {
+      return DateTime(int.parse(iso.group(1)!), int.parse(iso.group(2)!));
+    }
+    // "October 2026", "Oct 2026", "Oct 26"
+    final parts = clean.split(RegExp(r'\s+'));
+    if (parts.length >= 2) {
+      final mIdx = _fullMonths.indexWhere((final m) => m.startsWith(parts[0].substring(0, parts[0].length >= 3 ? 3 : parts[0].length)));
+      var yr = int.tryParse(parts[1]) ?? 0;
+      if (yr > 0 && yr < 100) yr += 2000;
+      if (mIdx >= 0 && yr >= 1900) {
+        return DateTime(yr, mIdx + 1);
+      }
+    }
+    return DateTime(1970);
+  }
+
+  String _shortMonthLabel(final String raw) {
+    final dt = _parseMonthKey(raw);
+    if (dt.year <= 1970) {
+      return raw.length > 8 ? raw.substring(0, 8) : raw;
+    }
+    final yy = (dt.year % 100).toString().padLeft(2, '0');
+    return "${_shortMonths[dt.month - 1]} '$yy";
+  }
+
+  List<String> _sortedMonthKeys(final Iterable<String> keys) {
+    final list = keys.toSet().toList()
+      ..sort((final a, final b) => _parseMonthKey(a).compareTo(_parseMonthKey(b)));
+    return list;
+  }
+
+  Map<String, int> _sortedShortMonthMap(final Map<String, int> raw) {
+    final keys = _sortedMonthKeys(raw.keys);
+    return {
+      for (final k in keys) _shortMonthLabel(k): raw[k] ?? 0,
+    };
+  }
+
   @override
   Widget build(final BuildContext context) {
     final business = ref.watch(selectedBusinessProvider);
@@ -73,8 +124,9 @@ class _BusinessJourneyScreenState extends ConsumerState<BusinessJourneyScreen> {
               const PopupMenuItem(value: 24, child: Text('Last 24 Months')),
             ],
             child: Chip(
-              label: Text('$_selectedMonths Months'),
-              avatar: const Icon(Icons.calendar_month, size: 16),
+              visualDensity: VisualDensity.compact,
+              label: Text('${_selectedMonths}M', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              avatar: const Icon(Icons.calendar_month, size: 15),
             ),
           ),
           IconButton(
@@ -148,7 +200,13 @@ class _BusinessJourneyScreenState extends ConsumerState<BusinessJourneyScreen> {
             
             const SizedBox(height: AppDimensions.spacingLg),
             
-            // Month-over-Month Revenue Trend (only when >= 2 months exist; avoids repeating Home's daily chart)
+            // Daily Revenue Trend (moved from Home Dashboard)
+            if (state.dailyRevenue.isNotEmpty) ...[
+              _buildDailyRevenueTrend(context, state),
+              const SizedBox(height: AppDimensions.spacingLg),
+            ],
+
+            // Month-over-Month Revenue Trend (only when >= 2 months exist)
             if (state.monthlyRevenue.length >= 2) ...[
               _buildRevenueTrend(context, state),
               const SizedBox(height: AppDimensions.spacingLg),
@@ -292,6 +350,55 @@ class _BusinessJourneyScreenState extends ConsumerState<BusinessJourneyScreen> {
     );
   }
 
+  Widget _buildDailyRevenueTrend(final BuildContext context, final BusinessJourneyState state) {
+    final theme = Theme.of(context);
+    final sortedKeys = state.dailyRevenue.keys.toList()..sort();
+    final recentKeys = sortedKeys.length > 30 ? sortedKeys.sublist(sortedKeys.length - 30) : sortedKeys;
+    final trendData = <String, int>{
+      for (final k in recentKeys)
+        (k.length >= 10 ? '${k.substring(8, 10)}/${k.substring(5, 7)}' : k): state.dailyRevenue[k] ?? 0,
+    };
+    final totalPaise = trendData.values.fold<int>(0, (final s, final v) => s + v);
+
+    return VyaparSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Revenue Trend (Recent Days)',
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              VyaparStatusBadge(
+                label: CurrencyFormatter.formatPaiseCompact(totalPaise),
+                color: AppColors.primaryTeal,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (trendData.length >= 2)
+            LineChartWidget(
+              data: trendData,
+              title: '',
+              height: 220,
+              gradientStartColor: AppColors.primaryTeal,
+              gradientEndColor: AppColors.primaryTeal.withValues(alpha: 0.0),
+            )
+          else
+            BarChartWidget(
+              data: trendData,
+              title: '',
+              height: 200,
+              barColor: AppColors.primaryTeal,
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildRevenueTrend(final BuildContext context, final BusinessJourneyState state) {
     final theme = Theme.of(context);
     final totalPaise = state.monthlyRevenue.values.fold(0, (final a, final b) => a + b);
@@ -319,7 +426,7 @@ class _BusinessJourneyScreenState extends ConsumerState<BusinessJourneyScreen> {
           ),
           const SizedBox(height: AppDimensions.spacingMd),
           LineChartWidget(
-            data: state.monthlyRevenue,
+            data: _sortedShortMonthMap(state.monthlyRevenue),
             title: '',
             height: 220,
             gradientStartColor: AppColors.primaryTeal,
@@ -357,7 +464,7 @@ class _BusinessJourneyScreenState extends ConsumerState<BusinessJourneyScreen> {
           ),
           const SizedBox(height: AppDimensions.spacingMd),
           BarChartWidget(
-            data: state.monthlyOrders,
+            data: _sortedShortMonthMap(state.monthlyOrders),
             title: '',
             height: 210,
             isCurrency: false,
@@ -370,13 +477,13 @@ class _BusinessJourneyScreenState extends ConsumerState<BusinessJourneyScreen> {
 
   Widget _buildAovTrend(final BuildContext context, final BusinessJourneyState state) {
     final theme = Theme.of(context);
-    final allMonths = <String>{...state.monthlyRevenue.keys, ...state.monthlyOrders.keys}.toList()..sort();
+    final allMonths = _sortedMonthKeys({...state.monthlyRevenue.keys, ...state.monthlyOrders.keys});
     final aovData = <String, int>{};
 
     for (final month in allMonths) {
       final rev = state.monthlyRevenue[month] ?? 0;
       final ord = state.monthlyOrders[month] ?? 0;
-      aovData[month] = ord > 0 ? (rev / ord).round() : 0;
+      aovData[_shortMonthLabel(month)] = ord > 0 ? (rev / ord).round() : 0;
     }
 
     return VyaparSurface(
@@ -409,8 +516,7 @@ class _BusinessJourneyScreenState extends ConsumerState<BusinessJourneyScreen> {
   Widget _buildMonthlyBreakdown(final BuildContext context, final BusinessJourneyState state) {
     final theme = Theme.of(context);
 
-    final allMonths = <String>{...state.monthlyRevenue.keys, ...state.monthlyOrders.keys}.toList();
-    allMonths.sort();
+    final allMonths = _sortedMonthKeys({...state.monthlyRevenue.keys, ...state.monthlyOrders.keys});
 
     return Card(
       child: Padding(
@@ -423,24 +529,27 @@ class _BusinessJourneyScreenState extends ConsumerState<BusinessJourneyScreen> {
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: DataTable(
-                columnSpacing: 24,
+                columnSpacing: 16,
+                horizontalMargin: 10,
                 headingRowColor: WidgetStateProperty.all(theme.colorScheme.surfaceContainerHighest),
                 columns: const [
                   DataColumn(label: Text('Month')),
                   DataColumn(label: Text('Revenue'), numeric: true),
                   DataColumn(label: Text('Orders'), numeric: true),
-                  DataColumn(label: Text('Avg Order'), numeric: true),
-                  DataColumn(label: Text('MoM Growth'), numeric: true),
+                  DataColumn(label: Text('Avg'), numeric: true),
+                  DataColumn(label: Text('MoM'), numeric: true),
                 ],
-                rows: allMonths.reversed.map((final month) {
+                rows: allMonths.asMap().entries.map((final entry) {
+                  final idx = entry.key;
+                  final month = entry.value;
                   final revenue = state.monthlyRevenue[month] ?? 0;
                   final orders = state.monthlyOrders[month] ?? 0;
                   final avgOrder = orders > 0 ? revenue / orders : 0;
                   
-                  // Calculate MoM growth
-                  String growth = 'N/A';
-                  if (allMonths.indexOf(month) > 0) {
-                    final prevMonth = allMonths[allMonths.indexOf(month) - 1];
+                  // Calculate MoM growth against true preceding chronological month
+                  String growth = '—';
+                  if (idx > 0) {
+                    final prevMonth = allMonths[idx - 1];
                     final prevRevenue = state.monthlyRevenue[prevMonth] ?? 0;
                     if (prevRevenue > 0) {
                       final g = (revenue - prevRevenue) / prevRevenue * 100;
@@ -450,10 +559,10 @@ class _BusinessJourneyScreenState extends ConsumerState<BusinessJourneyScreen> {
                   
                   return DataRow(
                     cells: [
-                      DataCell(Text(month)),
-                      DataCell(Text(CurrencyFormatter.formatPaise(revenue), style: const TextStyle(fontWeight: FontWeight.w600))),
+                      DataCell(Text(_shortMonthLabel(month), style: const TextStyle(fontWeight: FontWeight.w600))),
+                      DataCell(Text(CurrencyFormatter.formatPaise(revenue, showDecimals: false), style: const TextStyle(fontWeight: FontWeight.w600))),
                       DataCell(Text(orders.toString())),
-                      DataCell(Text(CurrencyFormatter.formatPaise(avgOrder.round()))),
+                      DataCell(Text(CurrencyFormatter.formatPaise(avgOrder.round(), showDecimals: false))),
                       DataCell(Text(
                         growth,
                         style: TextStyle(
